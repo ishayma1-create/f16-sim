@@ -304,7 +304,13 @@
   #netStatus{ color:#9fb8a6; font-size:13px; min-height:18px; margin:6px 0; text-align:center; }
   #netList{ width:100%; max-width:420px; color:#cfe8d6; font-size:14px; line-height:1.7; }
   #netNote{ width:100%; max-width:420px; color:#6f8a77; font-size:12px; margin-top:10px; line-height:1.5; }
-  #netHud{ position:absolute; top:8px; left:8px; z-index:6; font-size:11px; color:var(--hud); direction:rtl; text-align:right; pointer-events:none; display:none; background:rgba(0,0,0,0.35); padding:4px 8px; border-radius:6px; line-height:1.4; }
+  #netHud{ position:absolute; top:88px; left:8px; max-width:46vw; z-index:6; font-size:11px; color:var(--hud); direction:rtl; text-align:right; pointer-events:none; display:none; background:rgba(0,0,0,0.35); padding:4px 8px; border-radius:6px; line-height:1.4; }
+  #radar{ position:absolute; top:46px; right:8px; width:104px; height:104px; z-index:7; border-radius:50%; display:block; touch-action:manipulation; cursor:pointer; }
+  @media (max-height:430px){ #radar{ width:76px; height:76px; top:40px; } }
+  @media (max-width:360px){ #radar{ width:84px; height:84px; } }
+  #rwrBox{ position:absolute; top:52px; left:50%; transform:translateX(-50%); z-index:9; display:none;
+    background:rgba(20,0,0,0.72); border:2px solid #ff4a3c; border-radius:8px; padding:5px 14px;
+    font-size:clamp(13px,2.6vw,17px); font-weight:bold; letter-spacing:.5px; white-space:nowrap; pointer-events:none; direction:rtl; }
 </style>
 </head>
 <body>
@@ -334,6 +340,8 @@
     <button id="netClose" style="margin-top:12px">סגור</button>
   </div>
   <div id="netHud"></div>
+  <canvas id="radar" width="240" height="240"></canvas>
+  <div id="rwrBox"></div>
   <div id="sceneWrap">
     <div id="hudLayer">
       <div id="ladderClip" class="hud-el">
@@ -394,6 +402,7 @@
     <button class="cfg-btn" id="warpBtn">⏩ ×1</button>
     <button class="cfg-btn" id="mapBtn">🌍 מיקום</button>
     <button class="cfg-btn" id="netBtn">👥 מרובה</button>
+    <button class="cfg-btn" id="radarBtn">📡 מכ״ם</button>
     <button class="cfg-btn" id="resetBtn">איפוס</button>
   </div>
   <div id="controls">
@@ -3766,7 +3775,7 @@
       case 'pvp': NET.pvp=!!m.v; showMsg(NET.pvp?'⚔ קרב אוויר הופעל':'🕊 טיסה משותפת — ללא נזק',2200); NET.ui(); break;
       case 'st': {
         const p=NET.players.get(m.f); if(!p) break;
-        p.th=m.th===undefined?0.5:m.th; p.t=performance.now(); p.q.set(m.q[0],m.q[1],m.q[2],m.q[3]); p.spd=m.s||0; p.fire=m.fi?1:0; p.hp=m.hp; p.y=m.y;
+        p.lk=m.lk||0; p.th=m.th===undefined?0.5:m.th; p.t=performance.now(); p.q.set(m.q[0],m.q[1],m.q[2],m.q[3]); p.spd=m.s||0; p.fire=m.fi?1:0; p.hp=m.hp; p.y=m.y;
         if(m.la!==undefined){ p.real=true; p.lat=m.la; p.lon=m.lo; } else { p.real=false; p.x=m.x; p.z=m.z; }
         p.have=true; break;
       }
@@ -3815,7 +3824,7 @@
     NET.dead=false; NET.hp=MAXHP; NET._died=false; state.crashed=false; plane.visible=true; resetFlight(); NET.send({t:'resp'}); NET.ui();
   };
   NET.stateMsg=function(){
-    const o={t:'st',q:[+state.q.x.toFixed(4),+state.q.y.toFixed(4),+state.q.z.toFixed(4),+state.q.w.toFixed(4)],s:Math.round(state.speed),y:Math.round(state.y*10)/10,fi:WPN.firing?1:0,hp:NET.hp,th:+state.throttle.toFixed(2)};
+    const o={t:'st',q:[+state.q.x.toFixed(4),+state.q.y.toFixed(4),+state.q.z.toFixed(4),+state.q.w.toFixed(4)],s:Math.round(state.speed),y:Math.round(state.y*10)/10,fi:WPN.firing?1:0,hp:NET.hp,th:+state.throttle.toFixed(2),lk:(WPN.lock&&WPN.lock.remote)?WPN.lock.id:0};
     if(REAL.active&&REAL.ready){ const ll=worldToLL(state.x,state.z); o.la=+ll.lat.toFixed(7); o.lo=+ll.lon.toFixed(7); } else if(!REAL.active){ o.x=Math.round(state.x*10)/10; o.z=Math.round(state.z*10)/10; } else return null;
     return o;
   };
@@ -3854,7 +3863,36 @@
       // flush accumulated gun/missile damage (batched, ~8 Hz)
       if(p.pend>0&&now-(p.lastFlush||0)>120){ p.lastFlush=now; NET.send({t:'hit',dmg:Math.round(p.pend*10)/10,by:NET.id},p.id); p.pend=0; }
     });
+    NET.rwrTick(dt);
     NET.uiT-=dt; if(NET.uiT<=0){ NET.uiT=0.2; NET.hud(); }
+  };
+  // --- RWR: warning when another player locks you, or a missile is tracking you
+  NET.rwrTick=function(dt){
+    let lock=false,msl=false,who='';
+    if(!NET.dead){
+      const now=performance.now();
+      NET.players.forEach(p=>{ if(p.lk===NET.id&&!p.dead&&p.have&&now-p.t<3000){ lock=true; who=p.name; } });
+      for(const m of WPN.missiles){ if(m.rem&&!m.dead&&m.tgt===NET.proxy){ msl=true; break; } }
+    }
+    const box=$n('rwrBox');
+    if(box){
+      if(msl||lock){
+        const on=(Math.floor(performance.now()/(msl?160:340))%2)===0;
+        box.textContent=msl?'⚠ טיל נכנס — תמרן!':'⚠ נעילה עליך'+(who?' · '+who:'');
+        box.style.color=msl?'#ff4a3c':'#ffc23c'; box.style.borderColor=msl?'#ff4a3c':'#ffc23c';
+        box.style.display='block'; box.style.opacity=on?'1':'0.3';
+      } else box.style.display='none';
+    }
+    if(!(msl||lock)){ NET.beepT=0; NET.wasLock=false; return; }
+    if(!NET.wasLock){ NET.wasLock=true; NET.beepT=0; }
+    NET.beepT-=dt;
+    if(NET.beepT<=0){
+      NET.beepT=msl?0.21:0.55;
+      try{ if(typeof AU!=='undefined'&&AU.ctx&&AU.ctx.state==='running'&&AU.on&&typeof beep==='function'){
+        if(msl){ beep(1560,0.06,0.5); setTimeout(()=>{ try{ beep(1560,0.06,0.5); }catch(_){} },95); }
+        else beep(920,0.11,0.32);
+      } }catch(e){}
+    }
   };
   NET.bearing=function(p){
     const dx=p.mesh.position.x-state.x, dz=p.mesh.position.z-state.z, dy=p.mesh.position.y-state.y;
@@ -3868,13 +3906,15 @@
   NET.hud=function(){
     const h=$n('netHud'); if(!h) return; if(!NET.on){ h.style.display='none'; return; }
     let s='<div>👥 חדר '+esc(NET.room)+(NET.pvp?' · ⚔':' · 🕊')+'</div><div>❤ '+Math.max(0,Math.round(NET.hp))+'% · '+esc(NET.name)+' '+NET.kills+'/'+NET.deaths+'</div>';
+    let near=null;
     NET.players.forEach(p=>{
       let line=esc(p.name)+' '+p.kills+'/'+p.deaths;
       if(p.dead) line+=' 💀';
-      else if(p.have&&p.mesh.visible){ const b=NET.bearing(p); line+='<br><span style="color:#ffcf5a">📍 '+b.txt+'</span>'; }
+      else if(p.have&&p.mesh.visible){ const b=NET.bearing(p); if(!near||b.d<near.d) near={d:b.d,txt:b.txt,n:p.name}; }
       else line+=' <span style="color:#8aa">(ממתין…)</span>';
-      s+='<div style="opacity:.9;margin-top:2px">'+line+'</div>';
+      s+='<div style="opacity:.9">'+line+'</div>';
     });
+    if(near) s+='<div style="color:#ffcf5a">📍 '+esc(near.n)+': '+near.txt+'</div>';
     h.innerHTML=s; h.style.display='block';
   };
   NET.ui=function(){
@@ -3899,6 +3939,60 @@
   })();
   window.__NET=NET;
 
+  // ================= Radar scope (heading-up) =================
+  const RADAR={on:true,R:[2000,5000,10000,20000],ri:1,acc:0,cv:null,g:null};
+  RADAR.init=function(){
+    const c=document.getElementById('radar'); if(!c) return; RADAR.cv=c; RADAR.g=c.getContext('2d');
+    try{ const sv=localStorage.getItem('f16radar'); if(sv!==null) RADAR.on=sv==='1'; const sr=localStorage.getItem('f16radarR'); if(sr!==null) RADAR.ri=Math.min(RADAR.R.length-1,Math.max(0,+sr)); }catch(e){}
+    const cyc=e=>{ e.preventDefault(); e.stopPropagation(); RADAR.ri=(RADAR.ri+1)%RADAR.R.length; try{ localStorage.setItem('f16radarR',RADAR.ri); }catch(_){} RADAR.draw(); };
+    c.addEventListener('click',cyc); c.addEventListener('touchstart',cyc,{passive:false});
+    const b=document.getElementById('radarBtn');
+    const upd=()=>{ if(b) b.textContent='📡 מכ״ם: '+(RADAR.on?'פועל':'כבוי'); c.style.display=RADAR.on?'block':'none'; };
+    if(b) b.addEventListener('click',()=>{ RADAR.on=!RADAR.on; try{ localStorage.setItem('f16radar',RADAR.on?'1':'0'); }catch(_){} upd(); if(RADAR.on) RADAR.draw(); });
+    upd();
+    window.addEventListener('keydown',e=>{ const tn=e.target&&e.target.tagName; if(tn==='INPUT'||tn==='TEXTAREA') return; if(e.code==='KeyN'&&!e.repeat&&!e.ctrlKey&&!e.metaKey){ RADAR.on=!RADAR.on; try{ localStorage.setItem('f16radar',RADAR.on?'1':'0'); }catch(_){} upd(); if(RADAR.on) RADAR.draw(); } });
+  };
+  RADAR.contacts=function(){
+    const out=[];
+    if(typeof NET!=='undefined'&&NET.on) NET.players.forEach(p=>{ if(p.have&&!p.dead&&p.mesh.visible) out.push({x:p.mesh.position.x,y:p.mesh.position.y,z:p.mesh.position.z,n:p.name,k:'p',tg:p.tg,hot:p.lk===NET.id}); });
+    for(const t of WPN.targets){ if(t.dead||t.remote) continue; out.push({x:t.pos.x,y:t.pos.y,z:t.pos.z,n:'',k:(t.vx||t.vz)?'a':'g',tg:t}); }
+    return out;
+  };
+  RADAR.draw=function(){
+    const g=RADAR.g; if(!g) return;
+    const S=RADAR.cv.width, c=S/2, rad=c-5, rng=RADAR.R[RADAR.ri], k=rad/rng;
+    g.clearRect(0,0,S,S);
+    g.fillStyle='rgba(3,16,10,0.74)'; g.beginPath(); g.arc(c,c,rad,0,6.2832); g.fill();
+    g.lineWidth=2.5; g.strokeStyle='rgba(60,220,120,0.55)'; g.stroke();
+    g.lineWidth=1.5; g.strokeStyle='rgba(60,220,120,0.2)';
+    for(let i=1;i<3;i++){ g.beginPath(); g.arc(c,c,rad*i/3,0,6.2832); g.stroke(); }
+    g.beginPath(); g.moveTo(c,c-rad); g.lineTo(c,c+rad); g.moveTo(c-rad,c); g.lineTo(c+rad,c); g.stroke();
+    const h=state.heading, sh=Math.sin(h), ch=Math.cos(h);
+    g.font='bold '+Math.round(S*0.062)+'px sans-serif'; g.textAlign='center'; g.textBaseline='middle';
+    for(const o of RADAR.contacts()){
+      const dx=o.x-state.x, dz=o.z-state.z, dy=o.y-state.y;
+      const f=dx*sh-dz*ch, r=dx*ch+dz*sh;
+      let px=r*k, py=-f*k; const dd=Math.hypot(px,py); let edge=false;
+      if(dd>rad-7){ const s2=(rad-7)/(dd||1); px*=s2; py*=s2; edge=true; }
+      const X=c+px, Y=c+py, lock=(typeof WPN!=='undefined'&&WPN.lock===o.tg);
+      if(o.k==='p'){
+        g.fillStyle=edge?'#ffb347':'#ff7a35';
+        g.beginPath(); g.moveTo(X,Y-6); g.lineTo(X-5,Y+5); g.lineTo(X+5,Y+5); g.closePath(); g.fill();
+        if(!edge){ g.fillStyle='#ffd9a8'; g.fillText(o.n.slice(0,7)+(dy>150?' ▲':dy<-150?' ▼':''),X,Y+13); }
+      } else {
+        g.fillStyle=o.k==='a'?'#ff5a5a':'#d8d85a'; const w=o.k==='a'?5:4;
+        g.fillRect(X-w/2,Y-w/2,w,w);
+      }
+      if(o.hot){ g.strokeStyle='#ff3b30'; g.lineWidth=2; g.beginPath(); g.arc(X,Y,11,0,6.2832); g.stroke(); }
+      if(lock){ g.strokeStyle='#fff'; g.lineWidth=1.6; g.beginPath(); g.arc(X,Y,9,0,6.2832); g.stroke(); }
+    }
+    g.fillStyle='#8ef5b0'; g.beginPath(); g.moveTo(c,c-8); g.lineTo(c-5.5,c+6); g.lineTo(c+5.5,c+6); g.closePath(); g.fill();
+    g.fillStyle='rgba(140,245,176,0.9)'; g.font='bold '+Math.round(S*0.072)+'px sans-serif';
+    g.fillText((rng/1000)+' ק״מ',c,S-10);
+  };
+  RADAR.tick=function(dt){ if(!RADAR.on||!RADAR.g) return; RADAR.acc+=dt; if(RADAR.acc<0.08) return; RADAR.acc=0; RADAR.draw(); };
+  RADAR.init();
+
   function loop(t){
     let dt = (t-lastT)/1000;
     lastT = t;
@@ -3909,7 +4003,7 @@
     terrainTick();
     syncVisuals();
     if(!paused) updateWeapons(dt);
-    NET.tick(dt);
+    NET.tick(dt); RADAR.tick(dt);
     hudAcc += dt; if(hudAcc >= 0.033){ hudAcc = 0; updateHud(); updateNavHud(); }
     adaptRes(dt);
     updateWeather(dt);
