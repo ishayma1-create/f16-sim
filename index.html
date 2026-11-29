@@ -3636,11 +3636,16 @@
     }catch(e){}
   };
   NET.nameLabel=function(name){
-    const c=document.createElement('canvas'); c.width=256; c.height=64; const g=c.getContext('2d');
-    g.font='bold 34px sans-serif'; g.textAlign='center'; g.textBaseline='middle'; g.lineWidth=6; g.strokeStyle='rgba(0,0,0,0.8)'; g.fillStyle='#ff5a3c';
-    g.strokeText(name,128,32); g.fillText(name,128,32);
+    const c=document.createElement('canvas'); c.width=256; c.height=64;
     const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthTest:false,depthWrite:false,fog:false}));
-    sp.renderOrder=20; return sp;
+    sp.renderOrder=20; sp.userData.cv=c; return sp;
+  };
+  NET.drawLabel=function(p,sub){
+    const c=p.lab.userData.cv; if(!c) return; const g=c.getContext('2d'); g.clearRect(0,0,256,64);
+    g.textAlign='center'; g.textBaseline='middle'; g.lineWidth=6; g.strokeStyle='rgba(0,0,0,0.85)';
+    g.font='bold 30px sans-serif'; g.fillStyle='#ff5a3c'; g.strokeText(p.name,128,20); g.fillText(p.name,128,20);
+    if(sub){ g.font='bold 24px sans-serif'; g.fillStyle='#ffd27a'; g.lineWidth=5; g.strokeText('▼ '+sub,128,48); g.fillText('▼ '+sub,128,48); }
+    if(p.lab.material.map) p.lab.material.map.needsUpdate=true;
   };
   NET.pathOf=function(root,node){ const path=[]; let n=node; while(n&&n!==root){ const par=n.parent; if(!par) return null; path.unshift(par.children.indexOf(n)); n=par; } return n===root?path:null; };
   NET.byPath=function(root,path){ let o=root; for(const i of path){ o=o&&o.children[i]; } return o||null; };
@@ -3654,7 +3659,7 @@
     const tg={mesh:mesh,pos:mesh.position,r:12,hp:1e9,dead:false,vx:0,vz:0,remote:true,id:id};
     WPN.targets.push(tg);
     const p={id:id,parts:parts,th:0.5,name:name||'טייס',kills:k||0,deaths:d||0,mesh:mesh,lab:lab,tg:tg,q:new THREE.Quaternion(),spd:0,fire:0,fa:0,t:0,dead:false,pend:0,first:true,real:false,lat:0,lon:0,x:0,y:0,z:0,have:false,hp:MAXHP};
-    NET.players.set(id,p); NET.ui(); return p;
+    NET.drawLabel(p,''); NET.players.set(id,p); NET.ui(); return p;
   };
   NET.removePlayer=function(id){
     const p=NET.players.get(id); if(!p) return;
@@ -3703,7 +3708,33 @@
     if(!NET.conns.has(c.peer)) return; NET.conns.delete(c.peer);
     NET.removePlayer(c.peer); NET.send({t:'leave',id:c.peer});
   };
-  NET.curLoc=function(){ const i=REAL.active&&REAL.loc?LOCATIONS.indexOf(REAL.loc):-1; return i; };
+  // --- world sync: send the host's actual position (lat/lon), not a menu index,
+  //     so a searched/custom location is shared too.
+  NET.world=function(){
+    if(REAL.active&&REAL.ready){
+      const ll=worldToLL(state.x,state.z); let g=0; try{ g=realGround(state.x,state.z); }catch(e){} if(g===null||g===undefined) g=0;
+      return {rw:1,lat:ll.lat,lon:ll.lon,hdg:state.heading*180/Math.PI,agl:Math.max(400,Math.round(state.y-g)),name:(REAL.loc&&REAL.loc.name)||'מיקום המארח'};
+    }
+    if(REAL.active&&REAL.loc){ const l=REAL.loc; return {rw:1,lat:l.lat,lon:l.lon,hdg:l.hdg||0,agl:l.agl||900,name:l.name||'מיקום המארח'}; }
+    return {rw:0,pm:(typeof PROC!=='undefined'&&PROC.mode)||'air'};
+  };
+  NET.applyWorld=function(w){
+    if(!w) return; NET.applying=true;
+    try{
+      if(w.rw) startRealWorld({name:w.name||'מיקום המארח',lat:w.lat,lon:w.lon,hdg:w.hdg||0,agl:w.agl||900});
+      else useProcedural('הצטרפת לחדר — עולם מדומה כמו אצל המארח',w.pm||'air');
+    }catch(e){}
+    setTimeout(()=>{ NET.applying=false; },1500);
+  };
+  NET.spread=function(){            // keep joiners from spawning inside each other
+    if(!NET.slot) return;
+    state.y+=NET.slot*120; state.x+=Math.sin(state.heading+1.57)*NET.slot*260; state.z-=Math.cos(state.heading+1.57)*NET.slot*260;
+  };
+  (function wrapWorld(){
+    const _srw=startRealWorld, _up=useProcedural;
+    startRealWorld=function(loc){ _srw(loc); if(NET.on&&NET.host&&!NET.applying) NET.send({t:'world',w:{rw:1,lat:loc.lat,lon:loc.lon,hdg:loc.hdg||0,agl:loc.agl||900,name:loc.name}}); };
+    useProcedural=function(msg,mode){ _up(msg,mode); if(NET.on&&NET.host&&!NET.applying) NET.send({t:'world',w:{rw:0,pm:mode||'air'}}); };
+  })();
   NET.onData=function(m,c){
     if(!m||typeof m!=='object') return;
     if(NET.host){
@@ -3711,7 +3742,7 @@
       if(m.t==='hi'){
         const slot=NET.conns.size; const list=[{id:NET.id,name:NET.name,k:NET.kills,d:NET.deaths}];
         NET.players.forEach(p=>{ if(p.id!==m.f) list.push({id:p.id,name:p.name,k:p.kills,d:p.deaths}); });
-        c.send({t:'room',f:NET.id,pvp:NET.pvp,loc:NET.curLoc(),pm:(typeof PROC!=='undefined'&&PROC.mode)||'air',slot:slot,players:list});
+        c.send({t:'room',f:NET.id,pvp:NET.pvp,w:NET.world(),slot:slot,players:list});
         NET.addPlayer(m.f,String(m.name||'טייס').slice(0,14));
         NET.conns.forEach(o=>{ if(o!==c&&o.open) o.send({t:'join',f:NET.id,id:m.f,name:String(m.name||'טייס').slice(0,14)}); });
         showMsg(String(m.name||'טייס')+' הצטרף',2000); return;
@@ -3726,10 +3757,10 @@
       case 'room':
         NET.pvp=!!m.pvp; NET.slot=m.slot||0;
         (m.players||[]).forEach(q=>{ if(q.id!==NET.id) NET.addPlayer(q.id,q.name,q.k,q.d); });
-        if(m.loc>=0&&LOCATIONS[m.loc]){ startRealWorld(LOCATIONS[m.loc]); }
-        else if(m.pm){ useProcedural(null,m.pm); }
-        setTimeout(()=>{ if(NET.on&&!state.onGround&&NET.slot) state.y+=NET.slot*70; },2500);
+        NET.applyWorld(m.w);
+        setTimeout(()=>{ if(NET.on&&!state.onGround) NET.spread(); },4000);
         NET.ui(); break;
+      case 'world': if(!NET.host){ showMsg('המארח החליף מיקום — טוען את אותה מפה',2600); NET.applyWorld(m.w); } break;
       case 'join': NET.addPlayer(m.id,m.name); showMsg(m.name+' הצטרף',2000); break;
       case 'leave': { const p=NET.players.get(m.id); if(p) showMsg(p.name+' עזב',2000); NET.removePlayer(m.id); break; }
       case 'pvp': NET.pvp=!!m.v; showMsg(NET.pvp?'⚔ קרב אוויר הופעל':'🕊 טיסה משותפת — ללא נזק',2200); NET.ui(); break;
@@ -3811,7 +3842,9 @@
         if(P.gN){ P.gN.rotation.x=0; P.gN.visible=down; } if(P.gR){ P.gR.rotation.z=0; P.gR.visible=down; } if(P.gL){ P.gL.rotation.z=0; P.gL.visible=down; }
         const ab=Math.max(0,(p.th-0.88)/0.12); if(P.fo){ P.fo.visible=ab>0.02; P.fo.scale.set(1,1,0.45+ab*0.85); } if(P.fi){ P.fi.visible=ab>0.02; P.fi.scale.set(1,1,0.45+ab*0.85); }
         if(P.mz){ P.mz.visible=!!p.fire; if(p.fire){ P.mz.scale.setScalar(1.8+Math.random()*1.8); } } }
-      const d=p.mesh.position.distanceTo(camera.position); p.lab.position.copy(p.mesh.position); p.lab.position.y+=14+d*0.012; const sc=Math.max(30,d*0.11); p.lab.scale.set(sc,sc*0.25,1);
+      const d=p.mesh.position.distanceTo(camera.position); p.lab.position.copy(p.mesh.position); p.lab.position.y+=16+d*0.014;
+      const sc=Math.min(900,Math.max(55,d*0.16)); p.lab.scale.set(sc,sc*0.25,1);
+      p.labT=(p.labT||0)+dt; if(p.labT>0.35){ p.labT=0; const km=d<1000?Math.round(d)+'m':(d/1000).toFixed(1)+'km'; if(p.labTxt!==km){ p.labTxt=km; NET.drawLabel(p,km); } }
       if(p.fire&&WPN.bullets.length<380){
         p.fa+=dt*40; let n=Math.min(4,Math.floor(p.fa)); p.fa-=n;
         _nv2.set(-0.78,0.05,-3.5).applyQuaternion(p.q).add(p.mesh.position);
@@ -3821,12 +3854,27 @@
       // flush accumulated gun/missile damage (batched, ~8 Hz)
       if(p.pend>0&&now-(p.lastFlush||0)>120){ p.lastFlush=now; NET.send({t:'hit',dmg:Math.round(p.pend*10)/10,by:NET.id},p.id); p.pend=0; }
     });
-    NET.uiT-=dt; if(NET.uiT<=0){ NET.uiT=0.4; NET.hud(); }
+    NET.uiT-=dt; if(NET.uiT<=0){ NET.uiT=0.2; NET.hud(); }
+  };
+  NET.bearing=function(p){
+    const dx=p.mesh.position.x-state.x, dz=p.mesh.position.z-state.z, dy=p.mesh.position.y-state.y;
+    const d=Math.hypot(dx,dy,dz);
+    let rel=Math.atan2(dx,-dz)-state.heading; rel=Math.atan2(Math.sin(rel),Math.cos(rel));
+    const dir=Math.abs(rel)<0.26?'ישר לפנים':(Math.abs(rel)>2.5?'מאחור':(rel>0?'ימינה':'שמאלה'));
+    const clk=Math.round(((rel<0?rel+6.2832:rel)/6.2832)*12)||12;
+    const up=dy>120?' ↑ מעליך':(dy<-120?' ↓ מתחתיך':'');
+    return {d:d,txt:(d<1000?Math.round(d)+' מ׳':(d/1000).toFixed(1)+' ק״מ')+' · '+dir+' (שעה '+clk+')'+up};
   };
   NET.hud=function(){
     const h=$n('netHud'); if(!h) return; if(!NET.on){ h.style.display='none'; return; }
     let s='<div>👥 חדר '+esc(NET.room)+(NET.pvp?' · ⚔':' · 🕊')+'</div><div>❤ '+Math.max(0,Math.round(NET.hp))+'% · '+esc(NET.name)+' '+NET.kills+'/'+NET.deaths+'</div>';
-    NET.players.forEach(p=>{ s+='<div style="opacity:.85">'+esc(p.name)+' '+p.kills+'/'+p.deaths+(p.dead?' 💀':'')+'</div>'; });
+    NET.players.forEach(p=>{
+      let line=esc(p.name)+' '+p.kills+'/'+p.deaths;
+      if(p.dead) line+=' 💀';
+      else if(p.have&&p.mesh.visible){ const b=NET.bearing(p); line+='<br><span style="color:#ffcf5a">📍 '+b.txt+'</span>'; }
+      else line+=' <span style="color:#8aa">(ממתין…)</span>';
+      s+='<div style="opacity:.9;margin-top:2px">'+line+'</div>';
+    });
     h.innerHTML=s; h.style.display='block';
   };
   NET.ui=function(){
