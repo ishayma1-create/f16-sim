@@ -1,5 +1,5 @@
 // Service worker: caches the app shell + three.js for offline start; map tiles are cached as you fly (size-capped).
-const VER='f16-v3', SHELL=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./apple-touch-icon.png',
+const VER='f16-v4', SHELL=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./apple-touch-icon.png',
   'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'];
 const TILE_CACHE='f16-tiles', MAX_TILES=1500;
 self.addEventListener('install',e=>{
@@ -21,5 +21,5 @@ self.addEventListener('fetch',e=>{
     return;
   }
   // app shell: network first so updates arrive, fall back to cache offline
-  e.respondWith(fetch(r).then(res=>{ if(res&&(res.ok||res.type==='opaque')){ const cp=res.clone(); caches.open(VER).then(c=>c.put(r,cp)); } return res; }).catch(()=>caches.match(r).then(h=>h||caches.match('./index.html'))));
+  e.respondWith(fetch(r,u.origin===self.location.origin?{cache:'no-cache'}:undefined).then(res=>{ if(res&&(res.ok||res.type==='opaque')){ const cp=res.clone(); caches.open(VER).then(c=>c.put(r,cp)); } return res; }).catch(()=>caches.match(r).then(h=>h||caches.match('./index.html'))));
 });

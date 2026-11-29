@@ -294,6 +294,17 @@
   .destRow .locItem.jump{ flex:0 0 54px; text-align:center; }
   .destHead{ color:#9fb8a6; font-size:11px; margin-top:6px; }
   #destClose{ margin-top:10px; background:transparent; border:1px solid #1f3a26; color:#9fb8a6; border-radius:8px; padding:9px 24px; font-size:13px; font-family:inherit; }
+  #netPanel{ position:absolute; inset:0; background:rgba(5,10,8,0.95); display:none; flex-direction:column; align-items:center; padding:20px 16px calc(16px + env(safe-area-inset-bottom)); z-index:60; direction:rtl; overflow-y:auto; }
+  #netPanel h3{ color:var(--hud); margin:0 0 10px; font-size:16px; }
+  #netPanel .row{ width:100%; max-width:420px; display:flex; gap:8px; margin:6px 0; }
+  #netPanel input{ flex:1; min-width:0; background:#0d1410; border:1px solid #1f3a26; color:var(--hud); border-radius:8px; padding:11px; font-size:15px; font-family:inherit; text-align:center; }
+  #netPanel button{ background:#0d1410; border:1px solid #1f3a26; color:var(--hud); border-radius:10px; padding:11px 14px; font-size:14px; font-family:inherit; }
+  #netPanel button:active{ background:#153322; }
+  #netPanel .big{ flex:1; }
+  #netStatus{ color:#9fb8a6; font-size:13px; min-height:18px; margin:6px 0; text-align:center; }
+  #netList{ width:100%; max-width:420px; color:#cfe8d6; font-size:14px; line-height:1.7; }
+  #netNote{ width:100%; max-width:420px; color:#6f8a77; font-size:12px; margin-top:10px; line-height:1.5; }
+  #netHud{ position:absolute; top:8px; left:8px; z-index:6; font-size:11px; color:var(--hud); direction:rtl; text-align:right; pointer-events:none; display:none; background:rgba(0,0,0,0.35); padding:4px 8px; border-radius:6px; line-height:1.4; }
 </style>
 </head>
 <body>
@@ -310,6 +321,19 @@
     <div id="locList"></div>
     <button id="locClose">סגור</button>
   </div>
+  <div id="netPanel">
+    <h3>👥 טיסה משותפת וקרב אוויר</h3>
+    <div class="row"><input id="netName" type="text" maxlength="14" placeholder="השם שלך"></div>
+    <div class="row"><button class="big" id="netCreate">➕ צור חדר</button></div>
+    <div class="row"><input id="netCode" type="text" maxlength="8" placeholder="קוד חדר" style="text-transform:uppercase"><button id="netJoin">הצטרף</button></div>
+    <div id="netStatus"></div>
+    <div class="row" id="netLink" style="display:none"><input id="netUrl" type="text" readonly placeholder="קישור לשיתוף"><button id="netCopy">📋 העתק קישור</button></div>
+    <div class="row"><button id="netPvp" style="display:none;flex:1">⚔ קרב אוויר: פועל</button><button id="netLeave" style="display:none">התנתק</button></div>
+    <div id="netList"></div>
+    <div id="netNote">מי שיוצר חדר הוא המארח ושולח את הקישור לחברים. כולם מופיעים באותו מקום בעולם. ירי בתותח (או טיל נעול) על שחקן אחר גורם לו נזק; מי שמופל חוזר לאוויר אחרי 4 שניות. המארח יכול לכבות את הקרב ולטוס יחד בלבד. החיבור ישיר בין המכשירים (WebRTC); ברשתות סלולריות מסוימות הוא עלול להיחסם.</div>
+    <button id="netClose" style="margin-top:12px">סגור</button>
+  </div>
+  <div id="netHud"></div>
   <div id="sceneWrap">
     <div id="hudLayer">
       <div id="ladderClip" class="hud-el">
@@ -369,6 +393,7 @@
     <button class="cfg-btn" id="apBtn">🤖 אוטומטי</button>
     <button class="cfg-btn" id="warpBtn">⏩ ×1</button>
     <button class="cfg-btn" id="mapBtn">🌍 מיקום</button>
+    <button class="cfg-btn" id="netBtn">👥 מרובה</button>
     <button class="cfg-btn" id="resetBtn">איפוס</button>
   </div>
   <div id="controls">
@@ -388,6 +413,8 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>if(typeof Peer==="undefined"){document.write('<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"><\/script>');}</script>
 <script>
 (function(){
   const wrap = document.getElementById('sceneWrap');
@@ -2717,6 +2744,7 @@
     if(WPN.gun<=0){ WPN.gun=0; showMsg('אין תחמושת (WINCHESTER)',1800); }
   }
   function damageTarget(tg,dmg,at){
+    if(tg.remote){ NET.hit(tg,GUN_DMG); if(at) spawnFx(at.x,at.y,at.z,TX.fire,true,0.25,2,7,0.9); return; }
     tg.hp-=dmg;
     if(tg.hp<=0) killTarget(tg);
     else if(at) spawnFx(at.x,at.y,at.z,TX.fire,true,0.25,2,7,0.9);
@@ -2728,7 +2756,7 @@
       b.vx*=dr; b.vy=b.vy*dr-G*dt; b.vz*=dr;
       b.x+=b.vx*dt; b.y+=b.vy*dt; b.z+=b.vz*dt; b.life-=dt;
       let dead=b.life<=0;
-      if(!dead){
+      if(!dead&&!b.rem){
         for(const tg of WPN.targets){
           if(!tg.dead && segHit(px,py,pz,b.x,b.y,b.z,tg.pos,tg.r)){ damageTarget(tg,1,_tp.set(b.x,b.y,b.z)); dead=true; break; }
         }
@@ -2758,7 +2786,7 @@
     glow.scale.set(6,6,1); glow.position.z=6.8; g.add(glow);
     g.rotation.order='YXZ'; return g;
   }
-  function clearTargets(){ WPN.targets.forEach(t=>{ if(t.mesh.parent) scene.remove(t.mesh); }); WPN.targets.length=0; WPN.lock=null; WPN.seek=null; }
+  function clearTargets(){ const keepT=WPN.targets.filter(t=>t.remote); WPN.targets.forEach(t=>{ if(!t.remote&&t.mesh.parent) scene.remove(t.mesh); }); WPN.targets.length=0; keepT.forEach(t=>WPN.targets.push(t)); WPN.lock=null; WPN.seek=null; }
   function spawnTargets(){
     if(state.onGround){ showMsg('מטרות מופעלות רק באוויר',1500); return; }
     clearTargets();
@@ -2772,6 +2800,7 @@
     showMsg('5 מטרות אימון הופיעו — חפש אותן על המסך',2500);
   }
   function killTarget(tg){
+    if(tg.remote){ NET.hit(tg,MSL_DMG); boom(tg.pos.x,tg.pos.y,tg.pos.z,22,0.6); return; }
     if(tg.dead) return; tg.dead=true; scene.remove(tg.mesh); WPN.kills++;
     const d=Math.hypot(tg.pos.x-state.x,tg.pos.y-state.y,tg.pos.z-state.z);
     boom(tg.pos.x,tg.pos.y,tg.pos.z,40,Math.max(0.15,Math.min(1,1.2-d/10000)));
@@ -2779,7 +2808,7 @@
   }
   function updateTargets(dt){
     for(const t of WPN.targets){
-      if(t.dead) continue;
+      if(t.dead||t.remote) continue;
       t.th+=t.turn*dt; t.vx=Math.sin(t.th)*t.speed; t.vz=-Math.cos(t.th)*t.speed;
       t.pos.x+=t.vx*dt; t.pos.z+=t.vz*dt;
       t.mesh.rotation.y=-t.th; t.mesh.rotation.z=-t.turn*10;
@@ -2817,7 +2846,7 @@
     const mesh=makeMissileMesh(); scene.add(mesh);
     const m={mesh:mesh,pos:mesh.position.copy(_tp),dir:_fw.clone(),speed:state.speed+25,age:0,smokeT:0,tgt:(WPN.seek==='lock'?WPN.lock:null)};
     mesh.quaternion.setFromUnitVectors(_nz,m.dir);
-    WPN.missiles.push(m);
+    WPN.missiles.push(m); NET.onMissile(m);
     if(typeof SFX.missile==='function') SFX.missile();
     showMsg(m.tgt?'טיל שוגר — נעול על מטרה':'טיל שוגר (ללא נעילה)',1400);
   }
@@ -2842,7 +2871,8 @@
       m.mesh.userData.flame.visible=burn;
       m.smokeT-=dt; if(m.smokeT<=0){ spawnFx(m.pos.x,m.pos.y,m.pos.z,TX.smoke,false,3.2,2,11,0.55); m.smokeT=0.05; }
       let end=false;
-      for(const t of WPN.targets){ if(!t.dead && m.pos.distanceTo(t.pos)<32){ killTarget(t); end=true; break; } }
+      if(m.rem){ if(m.tgt&&m.tgt.pos.distanceTo(m.pos)<32){ boom(m.pos.x,m.pos.y,m.pos.z,22,0.5); end=true; } }
+      else for(const t of WPN.targets){ if(!t.dead && m.pos.distanceTo(t.pos)<32){ killTarget(t); end=true; break; } }
       if(!end){ const gh=groundHeightAt(m.pos.x,m.pos.z); if(m.pos.y<=gh){ boom(m.pos.x,gh+3,m.pos.z,18,Math.max(0.15,Math.min(1,1.1-Math.hypot(m.pos.x-state.x,m.pos.z-state.z)/9000))); end=true; } }
       if(!end&&m.age>25){ boom(m.pos.x,m.pos.y,m.pos.z,10,0.3); end=true; }
       if(end) killMissile(m);
@@ -3586,6 +3616,241 @@
 
   // ---------------- Main loop ----------------
   let lastT = performance.now();
+  // ================= Multiplayer: WebRTC rooms (PeerJS), remote jets, dogfight =================
+  // Star topology: the room creator is the host and relays messages. Each client is authoritative for its OWN jet;
+  // a shooter reports hits on others ("hit"), the victim applies damage and announces the kill.
+  const GUN_DMG=3, MSL_DMG=70, MAXHP=100, NET_HZ=15, RESPAWN_S=4;
+  const NET={on:false,host:false,peer:null,hostConn:null,conns:new Map(),id:'',name:'',room:'',players:new Map(),hp:MAXHP,kills:0,deaths:0,
+             pvp:true,acc:0,dead:false,respT:0,slot:0,hitMsgT:0,uiT:0,busy:false,proxy:{pos:plane.position,vx:0,vz:0,dead:false}};
+  const _nq=new THREE.Quaternion(), _nv=new THREE.Vector3(), _nv2=new THREE.Vector3();
+  const $n=id=>document.getElementById(id);
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  NET.status=function(t){ const e=$n('netStatus'); if(e) e.textContent=t||''; };
+  NET.code=function(){ const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s=''; for(let i=0;i<5;i++) s+=A[Math.floor(Math.random()*A.length)]; return s; };
+  NET.link=function(){ return location.origin+location.pathname+'?room='+NET.room; };
+  NET.send=function(m,to){
+    if(!NET.on) return; m.f=NET.id; if(to) m.to=to;
+    try{
+      if(NET.host){ if(to){ const c=NET.conns.get(to); if(c&&c.open) c.send(m); } else NET.conns.forEach(c=>{ if(c.open) c.send(m); }); }
+      else if(NET.hostConn&&NET.hostConn.open) NET.hostConn.send(m);
+    }catch(e){}
+  };
+  NET.nameLabel=function(name){
+    const c=document.createElement('canvas'); c.width=256; c.height=64; const g=c.getContext('2d');
+    g.font='bold 34px sans-serif'; g.textAlign='center'; g.textBaseline='middle'; g.lineWidth=6; g.strokeStyle='rgba(0,0,0,0.8)'; g.fillStyle='#ff5a3c';
+    g.strokeText(name,128,32); g.fillText(name,128,32);
+    const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthTest:false,depthWrite:false,fog:false}));
+    sp.renderOrder=20; return sp;
+  };
+  NET.pathOf=function(root,node){ const path=[]; let n=node; while(n&&n!==root){ const par=n.parent; if(!par) return null; path.unshift(par.children.indexOf(n)); n=par; } return n===root?path:null; };
+  NET.byPath=function(root,path){ let o=root; for(const i of path){ o=o&&o.children[i]; } return o||null; };
+  NET.partPaths=null;
+  NET.addPlayer=function(id,name,k,d){
+    if(!id||id===NET.id||NET.players.has(id)) return NET.players.get(id);
+    const mesh=plane.clone(true); mesh.visible=true; scene.add(mesh);
+    if(!NET.partPaths){ NET.partPaths={}; for(const [k2,n2] of [['gN',gearNose],['gR',gearMainR],['gL',gearMainL],['fo',flameOuter],['fi',flameInner],['mz',muzzleFlash]]){ NET.partPaths[k2]=NET.pathOf(plane,n2); } }
+    const parts={}; for(const k2 in NET.partPaths){ parts[k2]=NET.partPaths[k2]?NET.byPath(mesh,NET.partPaths[k2]):null; }
+    const lab=NET.nameLabel(name||'טייס'); scene.add(lab);
+    const tg={mesh:mesh,pos:mesh.position,r:12,hp:1e9,dead:false,vx:0,vz:0,remote:true,id:id};
+    WPN.targets.push(tg);
+    const p={id:id,parts:parts,th:0.5,name:name||'טייס',kills:k||0,deaths:d||0,mesh:mesh,lab:lab,tg:tg,q:new THREE.Quaternion(),spd:0,fire:0,fa:0,t:0,dead:false,pend:0,first:true,real:false,lat:0,lon:0,x:0,y:0,z:0,have:false,hp:MAXHP};
+    NET.players.set(id,p); NET.ui(); return p;
+  };
+  NET.removePlayer=function(id){
+    const p=NET.players.get(id); if(!p) return;
+    scene.remove(p.mesh); scene.remove(p.lab); const i=WPN.targets.indexOf(p.tg); if(i>=0) WPN.targets.splice(i,1);
+    if(WPN.lock===p.tg){ WPN.lock=null; WPN.seek=null; }
+    NET.players.delete(id); NET.ui();
+  };
+  NET.cleanup=function(){
+    NET.players.forEach((p,id)=>NET.removePlayer(id));
+    try{ NET.conns.forEach(c=>c.close()); if(NET.hostConn) NET.hostConn.close(); if(NET.peer) NET.peer.destroy(); }catch(e){}
+    NET.conns.clear(); NET.hostConn=null; NET.peer=null; NET.on=false; NET.host=false; NET.room=''; NET.id=''; NET.dead=false; NET.hp=MAXHP; NET.kills=0; NET.deaths=0; NET.busy=false;
+    plane.visible=true; if(state.crashed&&NET._died){ state.crashed=false; } NET._died=false; NET.ui();
+  };
+  NET.fail=function(msg){ NET.status('⚠ '+msg); NET.busy=false; showMsg('מרובה משתתפים: '+msg,3500); };
+  NET.myName=function(){ const v=($n('netName')&&$n('netName').value||'').trim().slice(0,14); NET.name=v||('טייס'+Math.floor(10+Math.random()*90)); try{ localStorage.setItem('f16name',NET.name); }catch(e){} return NET.name; };
+  NET.loadPeer=function(){ if(typeof Peer==='undefined'){ NET.fail('ספריית החיבור (PeerJS) לא נטענה — בדוק אינטרנט וסינון רשת'); return false; } return true; };
+  NET.create=function(tries){
+    if(!NET.loadPeer()||NET.busy&&!tries) return; NET.cleanup(); NET.busy=true; NET.myName();
+    const code=NET.code(); let peer;
+    try{ peer=new Peer('f16sim-'+code,{debug:0}); }catch(e){ return NET.fail('יצירת החדר נכשלה'); }
+    NET.peer=peer; NET.host=true; NET.room=code; NET.status('יוצר חדר…');
+    peer.on('open',id=>{ NET.id=id; NET.on=true; NET.busy=false; NET.status('החדר פתוח — שלח את הקישור לחברים'); NET.ui(); });
+    peer.on('connection',c=>{
+      c.on('open',()=>{ NET.conns.set(c.peer,c); });
+      c.on('data',d=>NET.onData(d,c));
+      c.on('close',()=>NET.dropConn(c)); c.on('error',()=>NET.dropConn(c));
+    });
+    peer.on('error',e=>{ if(e&&e.type==='unavailable-id'&&(tries||0)<3){ NET.create((tries||0)+1); } else NET.fail('שגיאת חיבור: '+(e&&e.type||e)); });
+  };
+  NET.join=function(code){
+    code=String(code||'').trim().toUpperCase(); if(!code) return NET.fail('הכנס קוד חדר');
+    if(!NET.loadPeer()||NET.busy) return; NET.cleanup(); NET.busy=true; NET.myName(); NET.room=code; NET.status('מתחבר לחדר '+code+'…');
+    let peer; try{ peer=new Peer(undefined,{debug:0}); }catch(e){ return NET.fail('החיבור נכשל'); }
+    NET.peer=peer; NET.host=false; let opened=false;
+    const to=setTimeout(()=>{ if(!opened){ NET.fail('לא נמצא חדר עם הקוד הזה (או שהחיבור נחסם)'); NET.cleanup(); } },12000);
+    peer.on('open',id=>{
+      NET.id=id; const c=peer.connect('f16sim-'+code,{reliable:true,serialization:'json'}); NET.hostConn=c;
+      c.on('open',()=>{ opened=true; clearTimeout(to); NET.on=true; NET.busy=false; NET.send({t:'hi',name:NET.name}); NET.status('מחובר לחדר '+code); NET.ui(); });
+      c.on('data',d=>NET.onData(d,c));
+      c.on('close',()=>{ if(NET.on){ showMsg('החיבור לחדר נותק',2500); NET.cleanup(); } });
+      c.on('error',()=>{});
+    });
+    peer.on('error',e=>{ clearTimeout(to); NET.fail(e&&e.type==='peer-unavailable'?'לא נמצא חדר עם הקוד הזה':'שגיאת חיבור: '+(e&&e.type||e)); });
+  };
+  NET.dropConn=function(c){
+    if(!NET.conns.has(c.peer)) return; NET.conns.delete(c.peer);
+    NET.removePlayer(c.peer); NET.send({t:'leave',id:c.peer});
+  };
+  NET.curLoc=function(){ const i=REAL.active&&REAL.loc?LOCATIONS.indexOf(REAL.loc):-1; return i; };
+  NET.onData=function(m,c){
+    if(!m||typeof m!=='object') return;
+    if(NET.host){
+      m.f=c.peer;
+      if(m.t==='hi'){
+        const slot=NET.conns.size; const list=[{id:NET.id,name:NET.name,k:NET.kills,d:NET.deaths}];
+        NET.players.forEach(p=>{ if(p.id!==m.f) list.push({id:p.id,name:p.name,k:p.kills,d:p.deaths}); });
+        c.send({t:'room',f:NET.id,pvp:NET.pvp,loc:NET.curLoc(),pm:(typeof PROC!=='undefined'&&PROC.mode)||'air',slot:slot,players:list});
+        NET.addPlayer(m.f,String(m.name||'טייס').slice(0,14));
+        NET.conns.forEach(o=>{ if(o!==c&&o.open) o.send({t:'join',f:NET.id,id:m.f,name:String(m.name||'טייס').slice(0,14)}); });
+        showMsg(String(m.name||'טייס')+' הצטרף',2000); return;
+      }
+      if(m.to&&m.to!==NET.id){ const t=NET.conns.get(m.to); if(t&&t.open) t.send(m); return; }
+      if(!m.to) NET.conns.forEach(o=>{ if(o!==c&&o.open) o.send(m); });
+    }
+    NET.handle(m);
+  };
+  NET.handle=function(m){
+    switch(m.t){
+      case 'room':
+        NET.pvp=!!m.pvp; NET.slot=m.slot||0;
+        (m.players||[]).forEach(q=>{ if(q.id!==NET.id) NET.addPlayer(q.id,q.name,q.k,q.d); });
+        if(m.loc>=0&&LOCATIONS[m.loc]){ startRealWorld(LOCATIONS[m.loc]); }
+        else if(m.pm){ useProcedural(null,m.pm); }
+        setTimeout(()=>{ if(NET.on&&!state.onGround&&NET.slot) state.y+=NET.slot*70; },2500);
+        NET.ui(); break;
+      case 'join': NET.addPlayer(m.id,m.name); showMsg(m.name+' הצטרף',2000); break;
+      case 'leave': { const p=NET.players.get(m.id); if(p) showMsg(p.name+' עזב',2000); NET.removePlayer(m.id); break; }
+      case 'pvp': NET.pvp=!!m.v; showMsg(NET.pvp?'⚔ קרב אוויר הופעל':'🕊 טיסה משותפת — ללא נזק',2200); NET.ui(); break;
+      case 'st': {
+        const p=NET.players.get(m.f); if(!p) break;
+        p.th=m.th===undefined?0.5:m.th; p.t=performance.now(); p.q.set(m.q[0],m.q[1],m.q[2],m.q[3]); p.spd=m.s||0; p.fire=m.fi?1:0; p.hp=m.hp; p.y=m.y;
+        if(m.la!==undefined){ p.real=true; p.lat=m.la; p.lon=m.lo; } else { p.real=false; p.x=m.x; p.z=m.z; }
+        p.have=true; break;
+      }
+      case 'hit':
+        if(m.to===NET.id&&NET.pvp&&!NET.dead){
+          NET.hp-=m.dmg; NET.lastBy=m.by; NET.hitMsgT=performance.now();
+          if(NET.hp<=0){ NET.hp=0; NET.die(m.by); } else if(typeof flashEl!=='undefined'){ try{ flashEl.style.opacity='0.5'; setTimeout(()=>{ flashEl.style.opacity='0'; },120); }catch(e){} }
+        } break;
+      case 'kill': {
+        const by=m.by===NET.id?null:NET.players.get(m.by), vic=m.vic===NET.id?null:NET.players.get(m.vic);
+        if(m.by===NET.id) NET.kills++; else if(by) by.kills++;
+        if(m.vic!==NET.id&&vic){ vic.deaths++; vic.dead=true; vic.mesh.visible=false; vic.lab.visible=false; boom(vic.mesh.position.x,vic.mesh.position.y,vic.mesh.position.z,40,0.8); }
+        const bn=m.by===NET.id?NET.name:(by?by.name:'טייס'), vn=m.vic===NET.id?NET.name:(vic?vic.name:'טייס');
+        showMsg('💥 '+bn+' הפיל את '+vn,2600); NET.ui(); break;
+      }
+      case 'resp': { const p=NET.players.get(m.f); if(p){ p.dead=false; p.first=true; } break; }
+      case 'ms': {
+        const mesh=makeMissileMesh(); scene.add(mesh);
+        let tgt=null; if(m.tg===NET.id) tgt=NET.proxy; else if(m.tg&&NET.players.get(m.tg)) tgt=NET.players.get(m.tg).tg;
+        const pos=new THREE.Vector3(m.x,m.y,m.z), dir=new THREE.Vector3(m.dx,m.dy,m.dz).normalize();
+        if(m.la!==undefined&&REAL.active){ const w=llToWorld(m.la,m.lo); pos.x=w.x; pos.z=w.z; }
+        mesh.position.copy(pos); mesh.quaternion.setFromUnitVectors(_nz,dir);
+        WPN.missiles.push({mesh:mesh,pos:mesh.position,dir:dir,speed:m.sp,age:0,smokeT:0,tgt:tgt,rem:true});
+        break;
+      }
+    }
+  };
+  NET.hit=function(tg,dmg){
+    if(!NET.pvp) return; const p=NET.players.get(tg.id); if(!p||p.dead) return;
+    p.pend+=dmg; if(performance.now()-NET.hitMsgT>350){ NET.hitMsgT=performance.now(); showMsg('🎯 פגיעה ב-'+p.name,500); }
+  };
+  NET.onMissile=function(m){
+    if(!NET.on) return; const o={t:'ms',y:m.pos.y,dx:m.dir.x,dy:m.dir.y,dz:m.dir.z,sp:m.speed,tg:(m.tgt&&m.tgt.remote)?m.tgt.id:null};
+    if(REAL.active&&REAL.ready){ const ll=worldToLL(m.pos.x,m.pos.z); o.la=ll.lat; o.lo=ll.lon; o.x=0; o.z=0; } else { o.x=m.pos.x; o.z=m.pos.z; }
+    NET.send(o);
+  };
+  NET.die=function(by){
+    if(NET.dead) return; NET.dead=true; NET.deaths++; NET.respT=RESPAWN_S; NET._died=true;
+    boom(plane.position.x,plane.position.y,plane.position.z,45,1); state.crashed=true; WPN.firing=false;
+    const bp=by===NET.id?null:NET.players.get(by);
+    showMsg('💥 הופלת'+(bp?' ע״י '+bp.name:'')+' — חוזר לאוויר בעוד '+RESPAWN_S+' שנ׳',RESPAWN_S*1000);
+    if(bp) bp.kills++;
+    NET.send({t:'kill',by:by,vic:NET.id}); NET.ui();
+  };
+  NET.respawn=function(){
+    NET.dead=false; NET.hp=MAXHP; NET._died=false; state.crashed=false; plane.visible=true; resetFlight(); NET.send({t:'resp'}); NET.ui();
+  };
+  NET.stateMsg=function(){
+    const o={t:'st',q:[+state.q.x.toFixed(4),+state.q.y.toFixed(4),+state.q.z.toFixed(4),+state.q.w.toFixed(4)],s:Math.round(state.speed),y:Math.round(state.y*10)/10,fi:WPN.firing?1:0,hp:NET.hp,th:+state.throttle.toFixed(2)};
+    if(REAL.active&&REAL.ready){ const ll=worldToLL(state.x,state.z); o.la=+ll.lat.toFixed(7); o.lo=+ll.lon.toFixed(7); } else if(!REAL.active){ o.x=Math.round(state.x*10)/10; o.z=Math.round(state.z*10)/10; } else return null;
+    return o;
+  };
+  NET.tick=function(dt){
+    if(!NET.on) return;
+    const now=performance.now();
+    NET.proxy.vx=state._vx||0; NET.proxy.vz=state._vz||0; NET.proxy.dead=NET.dead;
+    if(NET.dead){ plane.visible=false; NET.respT-=dt; if(NET.respT<=0) NET.respawn(); }
+    NET.acc+=dt;
+    if(NET.acc>=1/NET_HZ){ NET.acc=0; if(!NET.dead){ const o=NET.stateMsg(); if(o) NET.send(o); } }
+    NET.players.forEach(p=>{
+      const vis=p.have&&!p.dead; p.mesh.visible=vis; p.lab.visible=vis; p.tg.dead=!vis;
+      if(!vis) return;
+      let bx,bz;
+      if(p.real){ if(!(REAL.active&&REAL.ready)){ p.mesh.visible=false; p.lab.visible=false; p.tg.dead=true; return; } const w=llToWorld(p.lat,p.lon); bx=w.x; bz=w.z; }
+      else { if(REAL.active){ p.mesh.visible=false; p.lab.visible=false; p.tg.dead=true; return; } bx=p.x; bz=p.z; }
+      _nv.set(0,0,-1).applyQuaternion(p.q);
+      const age=Math.min(0.35,(now-p.t)/1000);
+      _nv2.set(bx+_nv.x*p.spd*age,p.y+_nv.y*p.spd*age,bz+_nv.z*p.spd*age);
+      if(p.first||p.mesh.position.distanceToSquared(_nv2)>90000){ p.mesh.position.copy(_nv2); p.mesh.quaternion.copy(p.q); p.first=false; }
+      else { const k=1-Math.exp(-14*dt); p.mesh.position.lerp(_nv2,k); p.mesh.quaternion.slerp(p.q,k); }
+      p.tg.vx=_nv.x*p.spd; p.tg.vz=_nv.z*p.spd;
+      { const P=p.parts, down=p.spd<95;
+        if(P.gN){ P.gN.rotation.x=0; P.gN.visible=down; } if(P.gR){ P.gR.rotation.z=0; P.gR.visible=down; } if(P.gL){ P.gL.rotation.z=0; P.gL.visible=down; }
+        const ab=Math.max(0,(p.th-0.88)/0.12); if(P.fo){ P.fo.visible=ab>0.02; P.fo.scale.set(1,1,0.45+ab*0.85); } if(P.fi){ P.fi.visible=ab>0.02; P.fi.scale.set(1,1,0.45+ab*0.85); }
+        if(P.mz){ P.mz.visible=!!p.fire; if(p.fire){ P.mz.scale.setScalar(1.8+Math.random()*1.8); } } }
+      const d=p.mesh.position.distanceTo(camera.position); p.lab.position.copy(p.mesh.position); p.lab.position.y+=14+d*0.012; const sc=Math.max(30,d*0.11); p.lab.scale.set(sc,sc*0.25,1);
+      if(p.fire&&WPN.bullets.length<380){
+        p.fa+=dt*40; let n=Math.min(4,Math.floor(p.fa)); p.fa-=n;
+        _nv2.set(-0.78,0.05,-3.5).applyQuaternion(p.q).add(p.mesh.position);
+        for(let i=0;i<n;i++){ const vx=_nv.x*(MUZZLE_V+p.spd), vy=_nv.y*(MUZZLE_V+p.spd), vz=_nv.z*(MUZZLE_V+p.spd);
+          WPN.bullets.push({x:_nv2.x+vx*(i/n)*dt,y:_nv2.y+vy*(i/n)*dt,z:_nv2.z+vz*(i/n)*dt,vx:vx,vy:vy,vz:vz,life:1.4,tr:(WPN.fireN++%2===0),rem:true}); }
+      } else p.fa=0;
+      // flush accumulated gun/missile damage (batched, ~8 Hz)
+      if(p.pend>0&&now-(p.lastFlush||0)>120){ p.lastFlush=now; NET.send({t:'hit',dmg:Math.round(p.pend*10)/10,by:NET.id},p.id); p.pend=0; }
+    });
+    NET.uiT-=dt; if(NET.uiT<=0){ NET.uiT=0.4; NET.hud(); }
+  };
+  NET.hud=function(){
+    const h=$n('netHud'); if(!h) return; if(!NET.on){ h.style.display='none'; return; }
+    let s='<div>👥 חדר '+esc(NET.room)+(NET.pvp?' · ⚔':' · 🕊')+'</div><div>❤ '+Math.max(0,Math.round(NET.hp))+'% · '+esc(NET.name)+' '+NET.kills+'/'+NET.deaths+'</div>';
+    NET.players.forEach(p=>{ s+='<div style="opacity:.85">'+esc(p.name)+' '+p.kills+'/'+p.deaths+(p.dead?' 💀':'')+'</div>'; });
+    h.innerHTML=s; h.style.display='block';
+  };
+  NET.ui=function(){
+    NET.hud();
+    const L=$n('netList'); if(L){ let s=''; if(NET.on){ s+='<div>• '+esc(NET.name)+' (אתה) — '+NET.kills+' הפלות / '+NET.deaths+' הופלת</div>'; NET.players.forEach(p=>{ s+='<div>• '+esc(p.name)+' — '+p.kills+' / '+p.deaths+'</div>'; }); } L.innerHTML=s; }
+    const lk=$n('netLink'); if(lk) lk.style.display=(NET.on&&NET.host)?'block':'none';
+    const pv=$n('netPvp'); if(pv){ pv.style.display=(NET.on&&NET.host)?'inline-block':'none'; pv.textContent=NET.pvp?'⚔ קרב אוויר: פועל':'🕊 טיסה משותפת (ללא נזק)'; }
+    const lv=$n('netLeave'); if(lv) lv.style.display=NET.on?'inline-block':'none';
+  };
+  (function netInit(){
+    const panel=$n('netPanel'); if(!panel) return;
+    try{ const sv=localStorage.getItem('f16name'); if(sv&&$n('netName')) $n('netName').value=sv; }catch(e){}
+    $n('netBtn').addEventListener('click',()=>{ panel.style.display='flex'; NET.ui(); });
+    $n('netClose').addEventListener('click',()=>{ panel.style.display='none'; });
+    $n('netCreate').addEventListener('click',()=>NET.create());
+    $n('netJoin').addEventListener('click',()=>NET.join($n('netCode').value));
+    $n('netLeave').addEventListener('click',()=>{ NET.cleanup(); NET.status('התנתקת'); });
+    $n('netPvp').addEventListener('click',()=>{ NET.pvp=!NET.pvp; NET.send({t:'pvp',v:NET.pvp?1:0}); showMsg(NET.pvp?'⚔ קרב אוויר הופעל':'🕊 טיסה משותפת — ללא נזק',2200); NET.ui(); });
+    $n('netCopy').addEventListener('click',()=>{ const u=NET.link(); try{ navigator.clipboard.writeText(u).then(()=>NET.status('הקישור הועתק')); }catch(e){} $n('netUrl').value=u; $n('netUrl').select(); });
+    const q=new URLSearchParams(location.search).get('room');
+    if(q){ $n('netCode').value=q.toUpperCase(); panel.style.display='flex'; setTimeout(()=>{ if(typeof Peer!=='undefined') NET.join(q); },900); }
+  })();
+  window.__NET=NET;
+
   function loop(t){
     let dt = (t-lastT)/1000;
     lastT = t;
@@ -3596,6 +3861,7 @@
     terrainTick();
     syncVisuals();
     if(!paused) updateWeapons(dt);
+    NET.tick(dt);
     hudAcc += dt; if(hudAcc >= 0.033){ hudAcc = 0; updateHud(); updateNavHud(); }
     adaptRes(dt);
     updateWeather(dt);
