@@ -305,7 +305,7 @@
   #netList{ width:100%; max-width:420px; color:#cfe8d6; font-size:14px; line-height:1.7; }
   #netNote{ width:100%; max-width:420px; color:#6f8a77; font-size:12px; margin-top:10px; line-height:1.5; }
   #netHud{ position:absolute; top:88px; left:8px; max-width:46vw; z-index:6; font-size:11px; color:var(--hud); direction:rtl; text-align:right; pointer-events:none; display:none; background:rgba(0,0,0,0.35); padding:4px 8px; border-radius:6px; line-height:1.4; }
-  #radar{ position:absolute; top:46px; right:8px; width:104px; height:104px; z-index:7; border-radius:50%; display:block; touch-action:manipulation; cursor:pointer; }
+  #radar{ position:absolute; top:46px; right:8px; width:112px; height:112px; z-index:7; border-radius:50%; display:block; touch-action:manipulation; cursor:pointer; filter:drop-shadow(0 0 5px rgba(0,255,120,0.4)); }
   @media (max-height:430px){ #radar{ width:76px; height:76px; top:40px; } }
   @media (max-width:360px){ #radar{ width:84px; height:84px; } }
   #rwrBox{ position:absolute; top:52px; left:50%; transform:translateX(-50%); z-index:9; display:none;
@@ -336,7 +336,7 @@
     <div class="row" id="netLink" style="display:none"><input id="netUrl" type="text" readonly placeholder="קישור לשיתוף"><button id="netCopy">📋 העתק קישור</button></div>
     <div class="row"><button id="netPvp" style="display:none;flex:1">⚔ קרב אוויר: פועל</button><button id="netLeave" style="display:none">התנתק</button></div>
     <div id="netList"></div>
-    <div id="netNote">מי שיוצר חדר הוא המארח ושולח את הקישור לחברים. כולם מופיעים באותו מקום בעולם. ירי בתותח (או טיל נעול) על שחקן אחר גורם לו נזק; מי שמופל חוזר לאוויר אחרי 4 שניות. המארח יכול לכבות את הקרב ולטוס יחד בלבד. החיבור ישיר בין המכשירים (WebRTC); ברשתות סלולריות מסוימות הוא עלול להיחסם.</div>
+    <div id="netNote"><b style="color:#8ef5b0">גרסה 29.11-ד (מכ״ם + התראות)</b><br>מי שיוצר חדר הוא המארח ושולח את הקישור לחברים. כולם מופיעים באותו מקום בעולם. ירי בתותח (או טיל נעול) על שחקן אחר גורם לו נזק; מי שמופל חוזר לאוויר אחרי 4 שניות. המארח יכול לכבות את הקרב ולטוס יחד בלבד. החיבור ישיר בין המכשירים (WebRTC); ברשתות סלולריות מסוימות הוא עלול להיחסם.</div>
     <button id="netClose" style="margin-top:12px">סגור</button>
   </div>
   <div id="netHud"></div>
@@ -3987,8 +3987,9 @@
       if(lock){ g.strokeStyle='#fff'; g.lineWidth=1.6; g.beginPath(); g.arc(X,Y,9,0,6.2832); g.stroke(); }
     }
     g.fillStyle='#8ef5b0'; g.beginPath(); g.moveTo(c,c-8); g.lineTo(c-5.5,c+6); g.lineTo(c+5.5,c+6); g.closePath(); g.fill();
-    g.fillStyle='rgba(140,245,176,0.9)'; g.font='bold '+Math.round(S*0.072)+'px sans-serif';
-    g.fillText((rng/1000)+' ק״מ',c,S-10);
+    g.fillStyle='rgba(3,16,10,0.85)'; g.fillRect(c-S*0.16,S-S*0.165,S*0.32,S*0.105);
+    g.fillStyle='rgba(140,245,176,0.95)'; g.font='bold '+Math.round(S*0.075)+'px sans-serif';
+    g.fillText((rng/1000)+' ק״מ',c,S-S*0.113);
   };
   RADAR.tick=function(dt){ if(!RADAR.on||!RADAR.g) return; RADAR.acc+=dt; if(RADAR.acc<0.08) return; RADAR.acc=0; RADAR.draw(); };
   RADAR.init();
