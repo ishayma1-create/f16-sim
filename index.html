@@ -4001,9 +4001,9 @@
   // speed in hard turns and climbs, avoids the ground, lead-pursues for guns, fires heat-seekers, breaks and drops
   // flares against your missiles. Your damage, death and airborne respawn are handled here (offline only).
   const BOT_DIFF=[
-    {key:'easy',name:'קל',   g:5.5,spdT:215,spread:0.032,gunR:600, aimTol:0.05, msl:0,cool:99,hp:14,flare:0.15,n0:1,dmg:1.2,mslTurn:0.40},
-    {key:'mid', name:'בינוני',g:7.0,spdT:240,spread:0.02, gunR:750, aimTol:0.035,msl:1,cool:28,hp:22,flare:0.30,n0:1,dmg:2,mslTurn:0.50},
-    {key:'hard',name:'קשה',  g:8.5,spdT:260,spread:0.013,gunR:900, aimTol:0.025,msl:2,cool:16,hp:30,flare:0.45,n0:2,dmg:3,mslTurn:0.58}];
+    {key:'easy',name:'קל',   g:4.0,spdT:185,spread:0.045,gunR:450, aimTol:0.04, msl:0,cool:99,hp:8, flare:0,   n0:1,dmg:0.7,rear:1,burst:[0.8,3.0],breakR:800,mslTurn:0.40},
+    {key:'mid', name:'בינוני',burst:[1.5,1.5],breakR:1800,g:7.0,spdT:240,spread:0.02, gunR:750, aimTol:0.035,msl:1,cool:28,hp:22,flare:0.30,n0:1,dmg:2,mslTurn:0.50},
+    {key:'hard',name:'קשה',  burst:[3,0.6],breakR:1800,g:8.5,spdT:260,spread:0.013,gunR:900, aimTol:0.025,msl:2,cool:16,hp:30,flare:0.45,n0:2,dmg:3,mslTurn:0.58}];
   const BOT={on:false,d:BOT_DIFF[0],list:[],hp:100,dead:false,respT:0,kills:0,deaths:0,wave:0,waveT:0,flares:30,flareCd:0,rwrBeep:0,
              proxy:{pos:plane.position,vx:0,vz:0,dead:false}};
   const _bf=new THREE.Vector3(), _bd=new THREE.Vector3(), _bu=new THREE.Vector3(), _br=new THREE.Vector3(), _bq=new THREE.Quaternion(), _bm=new THREE.Matrix4(), _bp=new THREE.Vector3();
@@ -4087,7 +4087,7 @@
     const playerOk=!BOT.dead&&!state.crashed;
     // where am I relative to the player? (is the player on my tail?)
     _bp.set(pvx,pvy,pvz); const pspd=_bp.length()||1;
-    const onMyTail=playerOk&&dist<1800&&((-rx*_bf.x-ry*_bf.y-rz*_bf.z)/dist)>0.75&&((-rx*pvx-ry*pvy-rz*pvz)/(dist*pspd))>0.6;
+    const onMyTail=playerOk&&dist<D.breakR&&((-rx*_bf.x-ry*_bf.y-rz*_bf.z)/dist)>0.75&&((-rx*pvx-ry*pvy-rz*pvz)/(dist*pspd))>0.6;
     let threat=null; for(const m of WPN.missiles){ if(!m.dead&&!m.bot&&m.tgt===b.tg){ const md=m.pos.distanceTo(p); if(md<4000&&(!threat||md<threat.d)) threat={m:m,d:md}; } }
     // flares against a close missile
     b.flareCd-=dt; if(threat&&threat.d<1600&&b.flareCd<=0){ b.flareCd=1.2; for(let i=0;i<3;i++) spawnFx(p.x,p.y-3-i*2,p.z,TX.fire,true,1.4,4,8,1); if(Math.random()<D.flare) threat.m.tgt=null; }
@@ -4116,7 +4116,8 @@
     b.bank+=(tb-b.bank)*Math.min(1,dt*3.5);
     _bm.lookAt(new THREE.Vector3(0,0,0),_bf,new THREE.Vector3(0,1,0)); b.q.setFromRotationMatrix(_bm); _bq.setFromAxisAngle(AZ,b.bank); b.q.multiply(_bq);
     // energy: thrust toward the target speed, turns and climbs cost speed
-    b.speed+=((D.spdT+(b.mode==='defend'?30:0))-b.speed)*0.25*dt-(gLoad-1)*2.2*dt-G*_bf.y*dt*0.8;
+    const catchUp=(b.mode==='attack'&&dist>1500)?Math.max(0,Math.min(90,pspd+25-D.spdT)):0; /* far behind: speed up to rejoin the fight */
+    b.speed+=((D.spdT+catchUp+(b.mode==='defend'?30:0))-b.speed)*0.25*dt-(gLoad-1)*2.2*dt-G*_bf.y*dt*0.8;
     b.speed=Math.max(120,Math.min(340,b.speed));
     p.addScaledVector(_bf,b.speed*dt); if(p.y<gh+40) p.y=gh+40;
     b.mesh.quaternion.copy(b.q); b.tg.vx=_bf.x*b.speed; b.tg.vz=_bf.z*b.speed;
@@ -4126,7 +4127,11 @@
     if(playerOk&&b.mode==='attack'&&dist<D.gunR){
       const tl=dist/(MUZZLE_V+b.speed); _bd.set(rx+pvx*tl,ry+pvy*tl+0.5*G*tl*tl,rz+pvz*tl).normalize();
       if(Math.acos(Math.max(-1,Math.min(1,_bf.dot(_bd))))<D.aimTol) firing=true;
+      if(firing&&D.rear&&(rx*pvx+ry*pvy+rz*pvz)/(dist*pspd)<0.3) firing=false;      /* easy: shoots only from behind you, never head-on */
     }
+    /* bursts with pauses (reloading the aim) */
+    b.burstT=(b.burstT===undefined?D.burst[0]:b.burstT); b.pauseT=Math.max(0,(b.pauseT||0)-dt);
+    if(b.pauseT>0) firing=false; else if(firing){ b.burstT-=dt; if(b.burstT<=0){ b.burstT=D.burst[0]; b.pauseT=D.burst[1]; } }
     if(b.parts.mz){ b.parts.mz.visible=firing; if(firing) b.parts.mz.scale.setScalar(1.8+Math.random()*1.8); }
     if(firing){
       b.fa+=dt*32; let n=Math.min(4,Math.floor(b.fa)); b.fa-=n;
