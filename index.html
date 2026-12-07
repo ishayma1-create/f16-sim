@@ -276,12 +276,14 @@
   .lbl.apt{ font-size:12px; font-weight:600; color:#a8dcff; }
   .lbl.road{ font-size:11px; font-weight:700; background:#1d4f91; border:1px solid #fff; border-radius:5px; padding:0 5px; text-shadow:none; }
   .lbl.road.primary{ background:#1f7a3a; }
-  #fireBtn,#missBtn{ position:absolute; z-index:20; border-radius:50%; display:flex; align-items:center; justify-content:center; touch-action:none;
+  #fireBtn,#missBtn,#flareBtn{ position:absolute; z-index:20; border-radius:50%; display:flex; align-items:center; justify-content:center; touch-action:none;
         background:rgba(255,70,50,0.28); border:2px solid rgba(255,100,80,0.9); color:#fff; user-select:none; }
   #fireBtn{ right:14px; bottom:34px; width:66px; height:66px; font-size:28px; }
   #missBtn{ right:90px; bottom:40px; width:52px; height:52px; font-size:22px; background:rgba(255,170,40,0.25); border-color:rgba(255,190,80,0.9); }
   #fireBtn:active,#fireBtn.active{ background:rgba(255,70,50,0.65); }
   #missBtn:active{ background:rgba(255,170,40,0.6); }
+  #flareBtn{ right:150px; bottom:44px; width:46px; height:46px; font-size:20px; background:rgba(255,110,40,0.22); border-color:rgba(255,140,70,0.9); display:none; }
+  #flareBtn:active{ background:rgba(255,110,40,0.6); }
   #destMenu{ position:absolute; inset:0; background:rgba(5,10,8,0.95); display:none; flex-direction:column; align-items:center; padding:18px 14px calc(14px + env(safe-area-inset-bottom)); z-index:55; }
   #destMenu h3{ color:var(--hud); margin:0 0 6px; font-size:16px; }
   #destHelp{ color:#9fb8a6; font-size:11px; text-align:center; margin-bottom:8px; max-width:420px; }
@@ -381,7 +383,7 @@
       </div>
     </div>
     <div id="fireBtn">🔫</div><div id="missBtn">🚀</div>
-    <div id="desktopHint">חצים=הטיה • W/S=מצערת • G=גלגלים • F=מדפים • B=בלם • רווח=ירי • M=טיל • T=מטרות • P=הקפאה</div>
+    <div id="desktopHint">חצים=הטיה • W/S=מצערת • G=גלגלים • F=מדפים • B=בלם • רווח=ירי • M=טיל • T=מטרות • K=קרב אוויר • E=נורים • P=הקפאה</div>
   </div>
 
   <div id="toolbar">
@@ -2795,7 +2797,7 @@
     glow.scale.set(6,6,1); glow.position.z=6.8; g.add(glow);
     g.rotation.order='YXZ'; return g;
   }
-  function clearTargets(){ const keepT=WPN.targets.filter(t=>t.remote); WPN.targets.forEach(t=>{ if(!t.remote&&t.mesh.parent) scene.remove(t.mesh); }); WPN.targets.length=0; keepT.forEach(t=>WPN.targets.push(t)); WPN.lock=null; WPN.seek=null; }
+  function clearTargets(){ const keepT=WPN.targets.filter(t=>t.remote||t.bot); WPN.targets.forEach(t=>{ if(!t.remote&&!t.bot&&t.mesh.parent) scene.remove(t.mesh); }); WPN.targets.length=0; keepT.forEach(t=>WPN.targets.push(t)); WPN.lock=null; WPN.seek=null; }
   function spawnTargets(){
     if(state.onGround){ showMsg('מטרות מופעלות רק באוויר',1500); return; }
     clearTargets();
@@ -2817,7 +2819,7 @@
   }
   function updateTargets(dt){
     for(const t of WPN.targets){
-      if(t.dead||t.remote) continue;
+      if(t.dead||t.remote||t.bot) continue;
       t.th+=t.turn*dt; t.vx=Math.sin(t.th)*t.speed; t.vz=-Math.cos(t.th)*t.speed;
       t.pos.x+=t.vx*dt; t.pos.z+=t.vz*dt;
       t.mesh.rotation.y=-t.th; t.mesh.rotation.z=-t.turn*10;
@@ -2868,7 +2870,7 @@
       if(m.tgt&&!m.tgt.dead&&m.age>0.6){          // lead pursuit
         const rx=m.tgt.pos.x-m.pos.x, ry=m.tgt.pos.y-m.pos.y, rz=m.tgt.pos.z-m.pos.z, tgo=Math.hypot(rx,ry,rz)/Math.max(m.speed,200);
         _tp.set(rx+m.tgt.vx*tgo,ry,rz+m.tgt.vz*tgo).normalize();
-        const ang=Math.acos(Math.max(-1,Math.min(1,m.dir.dot(_tp)))), maxT=Math.min(4.5,m.speed/150)*dt;
+        const ang=Math.acos(Math.max(-1,Math.min(1,m.dir.dot(_tp)))), maxT=Math.min(4.5,m.speed/150)*dt*(m.bot?BOT.d.mslTurn:1);
         if(ang<=maxT) m.dir.copy(_tp);
         else { _tq.setFromUnitVectors(m.dir,_tp); _tq.slerp(new THREE.Quaternion(),1-maxT/ang); m.dir.applyQuaternion(_tq).normalize(); }
       }
@@ -2880,7 +2882,7 @@
       m.mesh.userData.flame.visible=burn;
       m.smokeT-=dt; if(m.smokeT<=0){ spawnFx(m.pos.x,m.pos.y,m.pos.z,TX.smoke,false,3.2,2,11,0.55); m.smokeT=0.05; }
       let end=false;
-      if(m.rem){ if(m.tgt&&m.tgt.pos.distanceTo(m.pos)<32){ boom(m.pos.x,m.pos.y,m.pos.z,22,0.5); end=true; } }
+      if(m.rem){ if(m.tgt&&m.tgt.pos.distanceTo(m.pos)<32){ boom(m.pos.x,m.pos.y,m.pos.z,22,0.5); if(m.bot&&m.tgt===BOT.proxy) BOT.hurt(70,'msl'); end=true; } }
       else for(const t of WPN.targets){ if(!t.dead && m.pos.distanceTo(t.pos)<32){ killTarget(t); end=true; break; } }
       if(!end){ const gh=groundHeightAt(m.pos.x,m.pos.z); if(m.pos.y<=gh){ boom(m.pos.x,gh+3,m.pos.z,18,Math.max(0.15,Math.min(1,1.1-Math.hypot(m.pos.x-state.x,m.pos.z-state.z)/9000))); end=true; } }
       if(!end&&m.age>25){ boom(m.pos.x,m.pos.y,m.pos.z,10,0.3); end=true; }
@@ -2959,7 +2961,7 @@
       e.firstChild.textContent=(d/1000).toFixed(1);
     }
     for(let k=n;k<tgtBoxes.length;k++) tgtBoxes[k].style.display='none';
-    let txt='GUN '+WPN.gun+'  AAM '+WPN.aam+(WPN.kills?'  KILLS '+WPN.kills:'');
+    let txt='GUN '+WPN.gun+'  AAM '+WPN.aam+(WPN.kills?'  KILLS '+WPN.kills:'')+(BOT.on?'  <span style="color:'+(BOT.hp<40?'#ff5a3c':'#9f9')+'">❤'+Math.max(0,Math.round(BOT.hp))+'%</span> FLR '+BOT.flares:'');
     if(near){
       let rel=Math.atan2(near.pos.x-state.x,-(near.pos.z-state.z))-state.heading; rel=Math.atan2(Math.sin(rel),Math.cos(rel));
       txt+='<br>🎯 '+(nd/1000).toFixed(1)+' ק״מ '+(Math.abs(rel)<0.26?'↑ ישר':(Math.abs(rel)>2.4?'↓ מאחור':(rel>0?'→ ימינה':'← שמאלה')))+(WPN.seek==='lock'?' · נעילה':'');
@@ -3994,6 +3996,245 @@
   RADAR.tick=function(dt){ if(!RADAR.on||!RADAR.g) return; RADAR.acc+=dt; if(RADAR.acc<0.08) return; RADAR.acc=0; RADAR.draw(); };
   RADAR.init();
 
+  // ================= Dogfight vs the computer: enemy jets that fly, chase, shoot and defend =================
+  // Each bandit is a point-mass jet: it turns its nose toward a goal direction at a rate its G limit allows, bleeds
+  // speed in hard turns and climbs, avoids the ground, lead-pursues for guns, fires heat-seekers, breaks and drops
+  // flares against your missiles. Your damage, death and airborne respawn are handled here (offline only).
+  const BOT_DIFF=[
+    {key:'easy',name:'קל',   g:5.5,spdT:215,spread:0.032,gunR:600, aimTol:0.05, msl:0,cool:99,hp:14,flare:0.15,n0:1,dmg:1.2,mslTurn:0.40},
+    {key:'mid', name:'בינוני',g:7.0,spdT:240,spread:0.02, gunR:750, aimTol:0.035,msl:1,cool:28,hp:22,flare:0.30,n0:1,dmg:2,mslTurn:0.50},
+    {key:'hard',name:'קשה',  g:8.5,spdT:260,spread:0.013,gunR:900, aimTol:0.025,msl:2,cool:16,hp:30,flare:0.45,n0:2,dmg:3,mslTurn:0.58}];
+  const BOT={on:false,d:BOT_DIFF[0],list:[],hp:100,dead:false,respT:0,kills:0,deaths:0,wave:0,waveT:0,flares:30,flareCd:0,rwrBeep:0,
+             proxy:{pos:plane.position,vx:0,vz:0,dead:false}};
+  const _bf=new THREE.Vector3(), _bd=new THREE.Vector3(), _bu=new THREE.Vector3(), _br=new THREE.Vector3(), _bq=new THREE.Quaternion(), _bm=new THREE.Matrix4(), _bp=new THREE.Vector3();
+  BOT.makeJet=function(){
+    const mesh=plane.clone(true); mesh.visible=true; scene.add(mesh);
+    if(!NET.partPaths){ NET.partPaths={}; for(const [k2,n2] of [['gN',gearNose],['gR',gearMainR],['gL',gearMainL],['fo',flameOuter],['fi',flameInner],['mz',muzzleFlash]]){ NET.partPaths[k2]=NET.pathOf(plane,n2); } }
+    const parts={}; for(const k2 in NET.partPaths){ parts[k2]=NET.partPaths[k2]?NET.byPath(mesh,NET.partPaths[k2]):null; }
+    for(const k2 of ['gN','gR','gL']) if(parts[k2]) parts[k2].visible=false;
+    return {mesh:mesh,parts:parts};
+  };
+  BOT.spawn=function(n){
+    for(let i=0;i<n;i++){
+      const j=BOT.makeJet(), lab=NET.nameLabel('אויב'); scene.add(lab);
+      const a=state.heading+(Math.random()-0.5)*0.9+(i-(n-1)/2)*0.35, d=4200+Math.random()*1600;
+      const x=state.x+Math.sin(a)*d, z=state.z-Math.cos(a)*d, gh=groundHeightAt(x,z);
+      const y=Math.max(gh+900,state.y+(Math.random()-0.5)*600);
+      j.mesh.position.set(x,y,z);
+      const hd=Math.atan2(state.x-x,-(state.z-z))+(Math.random()-0.5)*0.6;      // roughly head-on
+      const q=new THREE.Quaternion().setFromAxisAngle(UPV,-hd);
+      const tg={mesh:j.mesh,pos:j.mesh.position,r:12,hp:BOT.d.hp,dead:false,vx:0,vz:0,bot:true};
+      WPN.targets.push(tg);
+      const b={tg:tg,mesh:j.mesh,parts:j.parts,lab:lab,name:'אויב',q:q,speed:BOT.d.spdT,bank:0,gun:0,fa:0,msl:BOT.d.msl,mslT:6+Math.random()*6,
+               flareCd:0,mode:'attack',modeT:0,jink:Math.random()*6,labT:9,labTxt:''};
+      NET.drawLabel(b,''); BOT.list.push(b);
+    }
+  };
+  BOT.start=function(di){
+    if(NET.on){ showMsg('קרב נגד המחשב זמין רק כשלא מחוברים למשחק מרובה',2600); return; }
+    BOT.stop(true); BOT.on=true; BOT.d=BOT_DIFF[di]; BOT.hp=100; BOT.dead=false; BOT.kills=0; BOT.deaths=0; BOT.wave=1; BOT.waveT=0; BOT.flares=30;
+    if(state.onGround||state.crashed) BOT.airborne(true); else resetWeapons();
+    BOT.spawn(BOT.d.n0); BOT.ui();
+    showMsg('⚔ קרב אוויר ('+BOT.d.name+') — אויב לפנים, '+(BOT.d.n0>1?BOT.d.n0+' מטוסים':'מטוס אחד')+' · E = נורים',3200);
+  };
+  BOT.stop=function(quiet){
+    BOT.list.forEach(b=>{ scene.remove(b.mesh); scene.remove(b.lab); const i=WPN.targets.indexOf(b.tg); if(i>=0) WPN.targets.splice(i,1); });
+    BOT.list.length=0;
+    for(const m of WPN.missiles) if(m.bot&&!m.dead) killMissile(m);
+    for(let i=WPN.bullets.length-1;i>=0;i--) if(WPN.bullets[i].bot){ WPN.bullets[i]=WPN.bullets[WPN.bullets.length-1]; WPN.bullets.pop(); }
+    if(WPN.lock&&WPN.lock.bot){ WPN.lock=null; WPN.seek=null; }
+    const was=BOT.on; BOT.on=false; if(BOT.dead){ BOT.dead=false; state.crashed=false; plane.visible=true; }
+    const r=document.getElementById('rwrBox'); if(r&&!NET.on) r.style.display='none';
+    BOT.ui(); if(was&&!quiet) showMsg('הקרב הסתיים — '+BOT.kills+' הפלות, '+BOT.deaths+' פעמים הופלת',2800);
+  };
+  // put the player back in the air (start of a fight from the ground, or after being shot down)
+  BOT.airborne=function(fresh){
+    const h=state.heading; state.crashed=false; plane.visible=true;
+    const gh=groundHeightAt(state.x,state.z); state.y=Math.max(state.y,gh+1500); state.speed=210; state.throttle=0.85;
+    setAttitude(h,0,0); setConfig({ground:false,gear:0,flaps:0}); state._vx=Math.sin(h)*210; state._vy=0; state._vz=-Math.cos(h)*210;
+    resetWeapons(); BOT.hp=100; BOT.flares=30;
+    if(!fresh) BOT.list.forEach(b=>{ const a=h+(Math.random()-0.5)*1.0, d=4500+Math.random()*1500; b.mesh.position.set(state.x+Math.sin(a)*d,Math.max(groundHeightAt(state.x+Math.sin(a)*d,state.z-Math.cos(a)*d)+900,state.y+(Math.random()-0.5)*500),state.z-Math.cos(a)*d);
+      const hd=Math.atan2(state.x-b.mesh.position.x,-(state.z-b.mesh.position.z)); b.q.setFromAxisAngle(UPV,-hd); b.speed=BOT.d.spdT; b.mslT=8; });
+  };
+  BOT.hurt=function(dmg,what){
+    if(!BOT.on||BOT.dead||state.crashed) return;
+    BOT.hp-=dmg; BOT.hitFlash=0.25;
+    if(BOT.hp<=0){ BOT.die(what==='msl'?'טיל אויב':'תותח אויב'); return; }
+    if(what==='msl') showMsg('💥 נפגעת מטיל! ❤ '+Math.max(0,Math.round(BOT.hp))+'%',1500);
+    else if(!BOT.hitMsgT||performance.now()-BOT.hitMsgT>700){ BOT.hitMsgT=performance.now(); showMsg('⚠ פגיעות — ❤ '+Math.max(0,Math.round(BOT.hp))+'%',700); }
+  };
+  BOT.die=function(why){
+    if(BOT.dead) return; BOT.dead=true; BOT.deaths++; BOT.respT=4;
+    boom(plane.position.x,plane.position.y,plane.position.z,45,1); state.crashed=true; WPN.firing=false; plane.visible=false;
+    showMsg('💥 הופלת ('+why+') — חוזר לאוויר בעוד 4 שנ׳',4000); BOT.ui();
+  };
+  // flares: decoy missiles tracking you
+  BOT.flare=function(){
+    if(!BOT.on||BOT.dead||state.crashed||state.onGround) return;
+    if(BOT.flareCd>0) return; if(BOT.flares<=0){ showMsg('נגמרו הנורים',1200); return; }
+    BOT.flares--; BOT.flareCd=0.6;
+    for(let i=0;i<4;i++){ const f=spawnFx(state.x+(Math.random()-0.5)*6,state.y-3-i*2,state.z+(Math.random()-0.5)*6,TX.fire,true,1.6,4,9,1); }
+    let dec=0;
+    for(const m of WPN.missiles){ if(m.bot&&!m.dead&&m.tgt===BOT.proxy&&m.pos.distanceTo(plane.position)<3500&&Math.random()<0.65){ m.tgt=null; dec++; } }
+    showMsg(dec?'🔥 נורים! הטיל הוטעה':'🔥 נורים',900);
+  };
+  // one enemy jet: choose a goal direction, turn toward it within its G limit, manage speed, shoot
+  BOT.fly=function(b,dt){
+    const D=BOT.d, p=b.mesh.position;
+    _bf.set(0,0,-1).applyQuaternion(b.q);
+    const px=plane.position.x, py=plane.position.y, pz=plane.position.z, pvx=state._vx||0, pvy=state._vy||0, pvz=state._vz||0;
+    const rx=px-p.x, ry=py-p.y, rz=pz-p.z, dist=Math.hypot(rx,ry,rz)||1;
+    const playerOk=!BOT.dead&&!state.crashed;
+    // where am I relative to the player? (is the player on my tail?)
+    _bp.set(pvx,pvy,pvz); const pspd=_bp.length()||1;
+    const onMyTail=playerOk&&dist<1800&&((-rx*_bf.x-ry*_bf.y-rz*_bf.z)/dist)>0.75&&((-rx*pvx-ry*pvy-rz*pvz)/(dist*pspd))>0.6;
+    let threat=null; for(const m of WPN.missiles){ if(!m.dead&&!m.bot&&m.tgt===b.tg){ const md=m.pos.distanceTo(p); if(md<4000&&(!threat||md<threat.d)) threat={m:m,d:md}; } }
+    // flares against a close missile
+    b.flareCd-=dt; if(threat&&threat.d<1600&&b.flareCd<=0){ b.flareCd=1.2; for(let i=0;i<3;i++) spawnFx(p.x,p.y-3-i*2,p.z,TX.fire,true,1.4,4,8,1); if(Math.random()<D.flare) threat.m.tgt=null; }
+    b.modeT-=dt; b.jink+=dt;
+    // goal direction
+    if(threat){ _bd.set(threat.m.dir.z,0,-threat.m.dir.x); if(_bd.dot(_bf)<0) _bd.negate(); _bd.y=-0.15; b.mode='defend'; }      // beam the missile, nose slightly low
+    else if(onMyTail){ _bu.set(0,1,0).applyQuaternion(b.q); _br.crossVectors(_bf,_bu); const s=Math.sin(b.jink*0.9)>0?1:-1; _bd.copy(_br).multiplyScalar(s).addScaledVector(_bf,0.25); _bd.y+=Math.sin(b.jink*1.7)*0.4; b.mode='break'; }
+    else if(playerOk){
+      const tl=Math.min(1.6,dist/(MUZZLE_V+b.speed));                       // lead for the guns when close, pure pursuit far out
+      const lead=dist<2500?tl:0.6*Math.min(4,dist/600);
+      _bd.set(rx+pvx*lead,ry+pvy*lead,rz+pvz*lead); b.mode='attack';
+      if(dist<350&&_bd.dot(_bf)<0) _bd.set(_bf.x,0.3,_bf.z);                // overshoot: extend, do not ram
+    } else { _bd.set(_bf.x,0,_bf.z); b.mode='cruise'; }
+    _bd.normalize();
+    // ground: never below ~350 m, look 5 s ahead
+    const gh=groundHeightAt(p.x,p.z), ghA=groundHeightAt(p.x+_bf.x*b.speed*5,p.z+_bf.z*b.speed*5), floor=Math.max(gh,ghA)+350;
+    const fut=p.y+_bf.y*b.speed*4;
+    if(p.y<floor+250||fut<floor){ const k=Math.min(1,Math.max(0,(floor+250-Math.min(p.y,fut))/400)); _bd.y=Math.max(_bd.y,0.25+0.6*k); _bd.normalize(); }
+    // turn the nose toward the goal at the rate the G limit allows
+    const ang=Math.acos(Math.max(-1,Math.min(1,_bf.dot(_bd)))), om=Math.min(1.6,D.g*G/Math.max(b.speed,80)), step=Math.min(ang,om*dt);
+    let gLoad=1;
+    if(ang>1e-4){ _br.crossVectors(_bf,_bd).normalize(); _bq.setFromAxisAngle(_br,step); _bf.applyQuaternion(_bq).normalize(); gLoad=Math.max(1,(step/dt)*b.speed/G); }
+    // bank into the turn: lift vector points toward the goal
+    const side=_bd.clone().addScaledVector(_bf,-_bd.dot(_bf)); let tb=0;
+    if(side.lengthSq()>1e-6&&ang>0.01){ _bu.set(0,1,0).addScaledVector(_bf,-_bf.y).normalize(); _br.crossVectors(_bf,_bu); tb=Math.atan2(side.dot(_br),Math.max(0.05,side.dot(_bu)+0.35*(gLoad>2?0:1))); tb=Math.max(-1.45,Math.min(1.45,tb*Math.min(1,gLoad/2.5+0.3))); }
+    b.bank+=(tb-b.bank)*Math.min(1,dt*3.5);
+    _bm.lookAt(new THREE.Vector3(0,0,0),_bf,new THREE.Vector3(0,1,0)); b.q.setFromRotationMatrix(_bm); _bq.setFromAxisAngle(AZ,b.bank); b.q.multiply(_bq);
+    // energy: thrust toward the target speed, turns and climbs cost speed
+    b.speed+=((D.spdT+(b.mode==='defend'?30:0))-b.speed)*0.25*dt-(gLoad-1)*2.2*dt-G*_bf.y*dt*0.8;
+    b.speed=Math.max(120,Math.min(340,b.speed));
+    p.addScaledVector(_bf,b.speed*dt); if(p.y<gh+40) p.y=gh+40;
+    b.mesh.quaternion.copy(b.q); b.tg.vx=_bf.x*b.speed; b.tg.vz=_bf.z*b.speed;
+    { const P=b.parts; const ab=gLoad>3||b.mode!=='attack'?1:0.3; if(P.fo){ P.fo.visible=true; P.fo.scale.set(1,1,0.45+ab*0.85); } if(P.fi){ P.fi.visible=true; P.fi.scale.set(1,1,0.45+ab*0.85); } }
+    // guns: in range and the lead point inside the aim tolerance
+    let firing=false;
+    if(playerOk&&b.mode==='attack'&&dist<D.gunR){
+      const tl=dist/(MUZZLE_V+b.speed); _bd.set(rx+pvx*tl,ry+pvy*tl+0.5*G*tl*tl,rz+pvz*tl).normalize();
+      if(Math.acos(Math.max(-1,Math.min(1,_bf.dot(_bd))))<D.aimTol) firing=true;
+    }
+    if(b.parts.mz){ b.parts.mz.visible=firing; if(firing) b.parts.mz.scale.setScalar(1.8+Math.random()*1.8); }
+    if(firing){
+      b.fa+=dt*32; let n=Math.min(4,Math.floor(b.fa)); b.fa-=n;
+      _bu.set(0,1,0).applyQuaternion(b.q); _br.set(1,0,0).applyQuaternion(b.q);
+      _bp.set(-0.78,0.05,-3.5).applyQuaternion(b.q).add(p);
+      for(let i=0;i<n;i++){
+        const ra=Math.random()*6.2832, rr=Math.sqrt(Math.random())*D.spread, ca=Math.cos(ra)*rr, sa=Math.sin(ra)*rr;
+        let dx=_bf.x+_br.x*ca+_bu.x*sa, dy=_bf.y+_br.y*ca+_bu.y*sa, dz=_bf.z+_br.z*ca+_bu.z*sa; const l=Math.hypot(dx,dy,dz); dx/=l; dy/=l; dz/=l;
+        const v=MUZZLE_V+b.speed;
+        if(WPN.bullets.length<420) WPN.bullets.push({x:_bp.x,y:_bp.y,z:_bp.z,vx:dx*v,vy:dy*v,vz:dz*v,life:1.6,tr:(WPN.fireN++%2===0),rem:true,bot:true});
+      }
+    } else b.fa=0;
+    // heat-seeker: player in front, in range, cooled down
+    b.mslT-=dt;
+    if(playerOk&&b.msl>0&&b.mslT<=0&&dist>900&&dist<5000&&b.mode==='attack'){
+      const cos=(rx*_bf.x+ry*_bf.y+rz*_bf.z)/dist;
+      if(cos>Math.cos(0.3)){
+        b.msl--; b.mslT=D.cool;
+        const mesh=makeMissileMesh(); scene.add(mesh); _bp.set(0,-1,0).applyQuaternion(b.q).add(p);
+        const m={mesh:mesh,pos:mesh.position.copy(_bp),dir:_bf.clone(),speed:b.speed+25,age:0,smokeT:0,tgt:BOT.proxy,rem:true,bot:true};
+        mesh.quaternion.setFromUnitVectors(_nz,m.dir); WPN.missiles.push(m);
+        if(typeof SFX.missile==='function') SFX.missile();
+      }
+    }
+    // label
+    const cd=p.distanceTo(camera.position); b.lab.position.copy(p); b.lab.position.y+=16+cd*0.014;
+    const sc=Math.min(900,Math.max(55,cd*0.16)); b.lab.scale.set(sc,sc*0.25,1);
+    b.labT+=dt; if(b.labT>0.35){ b.labT=0; const km=dist<1000?Math.round(dist)+'m':(dist/1000).toFixed(1)+'km'; if(b.labTxt!==km){ b.labTxt=km; NET.drawLabel(b,km); } }
+  };
+  // enemy rounds against the player: test each enemy bullet's last segment against the jet
+  BOT.bullets=function(dt){
+    if(BOT.dead||state.crashed) return; let hits=0;
+    for(let i=WPN.bullets.length-1;i>=0;i--){ const b=WPN.bullets[i]; if(!b.bot) continue;
+      if(segHit(b.x-b.vx*dt,b.y-b.vy*dt,b.z-b.vz*dt,b.x,b.y,b.z,plane.position,7)){ hits++; WPN.bullets[i]=WPN.bullets[WPN.bullets.length-1]; WPN.bullets.pop(); } }
+    if(hits){ spawnFx(plane.position.x,plane.position.y,plane.position.z,TX.fire,true,0.25,2,6,0.9); BOT.hurt(hits*BOT.d.dmg,'gun'); }
+  };
+  BOT.rwr=function(dt){
+    const box=document.getElementById('rwrBox'); if(!box) return;
+    let lock=false, msl=false;
+    if(!BOT.dead&&!state.crashed){
+      for(const m of WPN.missiles) if(m.bot&&!m.dead&&m.tgt===BOT.proxy){ msl=true; break; }
+      for(const b of BOT.list){ if(b.tg.dead) continue; _bf.set(0,0,-1).applyQuaternion(b.q); _bd.copy(plane.position).sub(b.mesh.position); const d=_bd.length(); if(d<5000&&_bf.dot(_bd)/d>0.9){ lock=true; break; } }
+    }
+    if(msl||lock){
+      const on=(Math.floor(performance.now()/(msl?160:340))%2)===0;
+      box.textContent=msl?'⚠ טיל נכנס — תמרן ושחרר נורים (E)!':'⚠ אויב מכוון אליך';
+      box.style.color=msl?'#ff4a3c':'#ffc23c'; box.style.borderColor=msl?'#ff4a3c':'#ffc23c'; box.style.display='block'; box.style.opacity=on?'1':'0.3';
+      BOT.rwrBeep-=dt; if(BOT.rwrBeep<=0){ BOT.rwrBeep=msl?0.21:0.55; try{ if(AU.ctx&&AU.ctx.state==='running'&&AU.on){ if(msl){ beep(1560,0.06,0.5); setTimeout(()=>{ try{ beep(1560,0.06,0.5); }catch(_){} },95); } else beep(920,0.11,0.32); } }catch(e){} }
+    } else { box.style.display='none'; BOT.rwrBeep=0; }
+  };
+  BOT.tick=function(dt){
+    if(!BOT.on) return;
+    if(NET.on){ BOT.stop(); return; }
+    BOT.proxy.vx=state._vx||0; BOT.proxy.vz=state._vz||0; BOT.proxy.dead=BOT.dead||state.crashed;
+    BOT.flareCd=Math.max(0,BOT.flareCd-dt); if(BOT.hitFlash) BOT.hitFlash=Math.max(0,BOT.hitFlash-dt);
+    if(!BOT.dead&&state.crashed){ BOT.dead=true; BOT.deaths++; BOT.respT=4; showMsg('💥 התרסקת — חוזר לאוויר בעוד 4 שנ׳',4000); BOT.ui(); }
+    if(BOT.dead){ plane.visible=false; BOT.respT-=dt; if(BOT.respT<=0){ BOT.dead=false; BOT.airborne(false); showMsg('חזרת לקרב — ❤ 100%',1800); BOT.ui(); } }
+    for(const b of BOT.list){
+      if(b.tg.dead){ if(!b.gone){ b.gone=true; scene.remove(b.mesh); scene.remove(b.lab); BOT.kills++; BOT.ui(); } continue; }
+      BOT.fly(b,dt);
+    }
+    // enemy missiles: weaker tracking than yours, and they lose a target that gets outside their seeker cone
+    for(const m of WPN.missiles){ if(!m.bot||m.dead) continue;
+      if(m.tgt===BOT.proxy){ if(BOT.proxy.dead){ m.tgt=null; continue; }
+        _bd.copy(plane.position).sub(m.pos); const d=_bd.length(); if(m.age>0.6&&m.dir.dot(_bd)/d<Math.cos(1.0)) m.tgt=null;
+        else if(d<30){ boom(m.pos.x,m.pos.y,m.pos.z,22,0.8); killMissile(m); BOT.hurt(70,'msl'); } } }
+    BOT.bullets(dt); BOT.rwr(dt);
+    const alive=BOT.list.filter(b=>!b.tg.dead).length;
+    if(alive===0&&BOT.list.length){
+      BOT.waveT+=dt;
+      if(BOT.waveT>5){ BOT.waveT=0; BOT.list.forEach(b=>{ const i=WPN.targets.indexOf(b.tg); if(i>=0) WPN.targets.splice(i,1); }); BOT.list.length=0; BOT.wave++;
+        const n=Math.min(3,BOT.d.n0+Math.floor((BOT.wave-1)/2)); BOT.spawn(n); WPN.gun=GUN_FULL; WPN.aam=2; WPN.railFree[0]=WPN.railFree[1]=true; WPN.rails[0].visible=WPN.rails[1].visible=true; BOT.flares=30;
+        showMsg('גל '+BOT.wave+': '+(n>1?n+' מטוסי אויב':'מטוס אויב')+' — תחמושת מולאה',2600); }
+      else if(BOT.waveT<dt*1.5) showMsg('✔ כל האויבים הופלו! גל חדש בעוד 5 שנ׳',2600);
+    }
+  };
+  BOT.ui=function(){
+    const b=document.getElementById('botBtn'); if(b) b.textContent=BOT.on?'⚔ קרב: '+BOT.d.name+' · '+BOT.kills+'/'+BOT.deaths:'⚔ קרב אוויר';
+    const fb=document.getElementById('flareBtn'); if(fb) fb.style.display=BOT.on?'flex':'none';
+  };
+  BOT.menu=function(){
+    let pn=document.getElementById('botPanel');
+    if(!pn){ pn=document.createElement('div'); pn.id='botPanel';
+      pn.style.cssText='position:absolute;inset:0;background:rgba(5,10,8,0.93);display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;z-index:60;direction:rtl;padding:16px;';
+      pn.innerHTML='<h3 style="color:#39ff6a;margin:0 0 4px;font-size:18px">⚔ קרב אוויר נגד המחשב</h3>'+
+        '<div style="color:#bfe;font-size:13px;max-width:420px;text-align:center;line-height:1.5">מטוסי אויב מופיעים לפניך ותוקפים בתותח — בבינוני ובקשה גם בטילים.<br>הפל את כולם ויגיע גל חדש.<br>רווח = תותח · M = טיל · E = נורים נגד טילים</div>'+
+        BOT_DIFF.map((d,i)=>'<button class="cfg-btn" data-bd="'+i+'" style="min-width:240px;font-size:15px;padding:10px">'+(['🟢','🟡','🔴'][i])+' '+d.name+' — '+(i===0?'אויב איטי, תותח בלבד':i===1?'אויב זריז, טיל אחד':'שני אויבים חדים, 2 טילים')+'</button>').join('')+
+        '<button class="cfg-btn" id="botEnd" style="min-width:240px">⏹ סיים קרב</button><button class="cfg-btn" id="botClose" style="min-width:240px">סגור</button>';
+      wrap.appendChild(pn);
+      pn.querySelectorAll('[data-bd]').forEach(e=>e.addEventListener('click',()=>{ pn.style.display='none'; BOT.start(+e.dataset.bd); }));
+      pn.querySelector('#botEnd').addEventListener('click',()=>{ pn.style.display='none'; BOT.stop(); });
+      pn.querySelector('#botClose').addEventListener('click',()=>{ pn.style.display='none'; });
+    }
+    pn.querySelector('#botEnd').style.display=BOT.on?'inline-block':'none';
+    pn.style.display='flex';
+  };
+  (function botInit(){
+    const tb=document.getElementById('tgtBtn');
+    const b=document.createElement('button'); b.className='cfg-btn'; b.id='botBtn'; tb.parentNode.insertBefore(b,tb); b.addEventListener('click',BOT.menu);
+    const mb=document.getElementById('missBtn'), fb=document.createElement('div'); fb.id='flareBtn'; fb.textContent='🔥';
+    mb.parentNode.insertBefore(fb,mb.nextSibling);
+    fb.addEventListener('touchstart',e=>{ e.preventDefault(); BOT.flare(); },{passive:false}); fb.addEventListener('mousedown',e=>{ e.preventDefault(); BOT.flare(); });
+    window.addEventListener('keydown',e=>{ const tn=e.target&&e.target.tagName; if(tn==='INPUT'||tn==='TEXTAREA') return;
+      if(!e.repeat&&(e.key==='e'||e.key==='E')) BOT.flare(); else if(!e.repeat&&(e.key==='k'||e.key==='K')) BOT.menu(); });
+    BOT.ui();
+  })();
+  window.__BOT=BOT;
+
   function loop(t){
     let dt = (t-lastT)/1000;
     lastT = t;
@@ -4003,7 +4244,7 @@
     if(!paused) update(dt);
     terrainTick();
     syncVisuals();
-    if(!paused) updateWeapons(dt);
+    if(!paused){ updateWeapons(dt); BOT.tick(dt); }
     NET.tick(dt); RADAR.tick(dt);
     hudAcc += dt; if(hudAcc >= 0.033){ hudAcc = 0; updateHud(); updateNavHud(); }
     adaptRes(dt);
