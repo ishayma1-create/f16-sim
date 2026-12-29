@@ -1,7 +1,7 @@
 // Service worker: caches the app shell + three.js for offline start; map tiles are cached as you fly (size-capped).
-const VER='f16-v10', SHELL=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./apple-touch-icon.png',
+const VER='f16-v11', SHELL=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./apple-touch-icon.png',
   'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'];
-const TILE_CACHE='f16-tiles', MAX_TILES=1500;
+const TILE_CACHE='f16-tiles2', MAX_TILES=1500;
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(VER).then(c=>Promise.all(SHELL.map(u=>c.add(new Request(u,{mode:u.startsWith('http')?'no-cors':'same-origin'})).catch(()=>{})))).then(()=>self.skipWaiting()));
 });
@@ -15,8 +15,9 @@ self.addEventListener('fetch',e=>{
   const isTile=/arcgisonline|terrarium|elevation-tiles|openstreetmap|eox\.at|tiles?\./i.test(u.hostname+u.pathname) || /\/\d+\/\d+\/\d+(\.\w+)?$/.test(u.pathname);
   if(isTile){      // tiles: cache first, then network (and remember)
     e.respondWith(caches.open(TILE_CACHE).then(async c=>{
-      const hit=await c.match(r); if(hit) return hit;
-      try{ const res=await fetch(r); if(res&&(res.ok||res.type==='opaque')){ c.put(r,res.clone()); trim(c); } return res; }catch(err){ return hit||Response.error(); }
+      let hit=await c.match(r); if(hit&&(!hit.ok||hit.type==='opaque')){ c.delete(r); hit=null; }   /* an opaque copy breaks a CORS image (the map would fall back to the simulated world) */
+      if(hit) return hit;
+      try{ const res=await fetch(r); if(res&&res.ok&&res.type!=='opaque'){ c.put(r,res.clone()); trim(c); } return res; }catch(err){ return Response.error(); }
     }));
     return;
   }

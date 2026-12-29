@@ -1103,7 +1103,7 @@
     {name:'אוהו, הוואי',lat:21.45,lon:-157.95,hdg:90,agl:1200}
   ];
   // rootZ..maxZ = tile zoom range. C = detail factor (higher = sharper, more data)
-  const REAL={active:false, ready:false, lat0:0, lon0:0, loc:null, rootZ:10, maxZ:17, C:2.6,
+  const REAL={stat:{eOk:0,eFail:0,eTry:0,iOk:0,iFail:0},active:false, ready:false, lat0:0, lon0:0, loc:null, rootZ:10, maxZ:17, C:2.6,
               roots:new Map(), all:new Set(), elev:new Map(), elevQueue:[], elevInflight:0,
               inflight:0, frame:0, tickN:0, group:new THREE.Group(), tileM:30000, lastGround:0, gen:0, timer:null};
   scene.add(REAL.group);
@@ -1165,10 +1165,11 @@
         }catch(err){ fin(false); }
       };
       const hosts=['https://s3.amazonaws.com/elevation-tiles-prod/','https://elevation-tiles-prod.s3.amazonaws.com/']; let hk=0;
-      img.onerror=()=>{ if(hk<hosts.length){ img.src=hosts[hk++]+'terrarium/'+e.z+'/'+e.ux+'/'+e.ey+'.png'; return; }
+      let wd=null; const arm=()=>{ clearTimeout(wd); wd=setTimeout(()=>{ if(e.state==='loading'){ img.onload=img.onerror=null; const im2=img; im2.src=''; img.onerror0(); } },8000); };
+      img.onerror=()=>{ clearTimeout(wd); if(e.state!=='loading') return; if(hk<hosts.length){ REAL.stat.eTry++; arm(); img.src=hosts[hk++]+'terrarium/'+e.z+'/'+e.ux+'/'+e.ey+'.png'; return; } REAL.stat.eFail++;
         /* no elevation server reachable: keep the real map, on flat ground, rather than dropping to the simulated world */
-        e.data=new Float32Array(65536); e.flat=true; if(!REAL.flatSaid&&e.gen===REAL.gen){ REAL.flatSaid=true; showMsg('אין גישה לנתוני גובה — המפה האמיתית מוצגת על קרקע שטוחה',4500); } fin(true); };
-      img.onerror();
+        e.data=new Float32Array(65536); e.flat=true; /* flat */ if(!REAL.flatSaid&&e.gen===REAL.gen){ REAL.flatSaid=true; showMsg('אין גישה לנתוני גובה — המפה האמיתית מוצגת על קרקע שטוחה',4500); } fin(true); };
+      img.onerror0=img.onerror; const ld=img.onload; img.onload=function(){ clearTimeout(wd); REAL.stat.eOk++; ld.apply(this,arguments); }; img.onerror();
     }
   }
   // best available ground height (finest loaded elevation tile)
@@ -1299,7 +1300,7 @@
     if(z<=14) urls.push('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/'+z+'/'+n.y+'/'+ux+'.jpg');
     let k=0;
     const giveUp=()=>{
-      if(n.z===REAL.rootZ&&!REAL.imgSaid&&n.gen===REAL.gen){ REAL.imgSaid=true; showMsg('אין גישה לתמונות הלוויין — בדוק חיבור או חוסם פרסומות',5000); }
+      REAL.stat.iFail++; if(n.z===REAL.rootZ&&!REAL.imgSaid&&n.gen===REAL.gen){ REAL.imgSaid=true; showMsg('אין גישה לתמונות הלוויין — בדוק חיבור או חוסם פרסומות',5000); }
       if(n.z>REAL.rootZ){ n.failed=true; freeMesh(n); } else n.ready=true;
       done();
     };
@@ -1309,7 +1310,7 @@
       const img=new Image(); img.crossOrigin='anonymous';
       img.onload=()=>{
         if(n.dead||!n.mesh) return done();
-        if(z>=13 && isNoData(img)){ k=urls.length; return next(); }
+        if(z>=13 && isNoData(img)){ k=urls.length; return next(); } REAL.stat.iOk++;
         textureWithLabels(n,img,tex=>{
           if(!tex||n.dead||!n.mesh){ if(tex) tex.dispose(); return done(); }
           const m=n.mesh.material; m.map=tex; m.vertexColors=false; m.color.set(0xffffff); m.needsUpdate=true;
@@ -1443,7 +1444,7 @@
   }
   function startRealWorld(loc){
     REAL.gen++; clearAll(); REAL.ver=(REAL.ver||0)+1; clearLabelData(); resetWeapons();
-    resetCamera(); REAL.flatSaid=false; REAL.imgSaid=false; REAL.loc=loc; REAL.lat0=loc.lat; REAL.lon0=loc.lon; REAL.ready=false; REAL.lastGround=0; REAL.tickN=0;
+    resetCamera(); REAL.stat={eOk:0,eFail:0,eTry:0,iOk:0,iFail:0}; REAL.flatSaid=false; REAL.imgSaid=false; REAL.loc=loc; REAL.lat0=loc.lat; REAL.lon0=loc.lon; REAL.ready=false; REAL.lastGround=0; REAL.tickN=0;
     REAL.tileM=40075017*Math.cos(loc.lat*Math.PI/180)/Math.pow(2,REAL.rootZ);
     setWorldMode(true);
     const sp=startXZ(loc); REAL.sx=sp.x; REAL.sz=sp.z;
@@ -1451,7 +1452,7 @@
     setAttitude(state.heading,0,0); setConfig({ground:false,gear:0,flaps:0});
     showMsg('טוען מפת עולם: '+loc.name+'…',60000);
     clearTimeout(REAL.timer);
-    REAL.timer=setTimeout(()=>{ if(REAL.active&&!REAL.ready) failReal('טעינת המפה נכשלה — עולם מדומה'); },30000);
+    REAL.timer=setTimeout(()=>{ if(REAL.active&&!REAL.ready){ const s=REAL.stat; failReal('טעינת המפה נכשלה — עולם מדומה (גובה '+s.eOk+'/'+s.eTry+', לוויין '+s.iOk+'/'+(s.iOk+s.iFail)+')'); } },30000);
   }
   function useProcedural(msg,mode){
     clearTimeout(REAL.timer); REAL.gen++; clearAll(); clearLabelData(); resetWeapons(); REAL.ready=false;
