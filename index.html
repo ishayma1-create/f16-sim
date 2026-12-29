@@ -255,7 +255,12 @@
   #controls{ flex-wrap:nowrap; justify-content:space-between; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); gap:6px; }
   .ctrl-btn{ width:clamp(40px, min(12.5vw, 13vh), 60px); height:clamp(40px, min(12.5vw, 13vh), 60px); font-size:20px; flex:0 0 auto; }
   #pitchGroup, #rollGroup, #throttleGroup{ gap:5px; }
-  @media (pointer:coarse){ #desktopHint{ display:none; } }
+  @media (pointer:coarse){ #desktopHint{ display:none; } #mouseBtn{ display:none; } }
+  #mStick{ position:fixed; left:50%; bottom:168px; width:76px; height:76px; margin-left:72px; border:2px solid rgba(120,255,160,.55); border-radius:50%; pointer-events:none; display:none; z-index:30; box-shadow:0 0 0 1px rgba(0,0,0,.35); }
+  #mStick::before,#mStick::after{ content:''; position:absolute; background:rgba(120,255,160,.35); }
+  #mStick::before{ left:50%; top:6px; bottom:6px; width:1px; }
+  #mStick::after{ top:50%; left:6px; right:6px; height:1px; }
+  #mStick i{ position:absolute; width:12px; height:12px; margin:-6px 0 0 -6px; left:50%; top:50%; border-radius:50%; background:#7dffa4; box-shadow:0 0 6px #7dffa4; }
   @media (max-width:520px){
     #toolbar .cfg-btn{ min-width:0; flex:1 1 22%; font-size:11.5px; padding:7px 2px; }
     #speedTapeBox, #speedReadout{ left:8px; }
@@ -383,7 +388,8 @@
       </div>
     </div>
     <div id="fireBtn">🔫</div><div id="missBtn">🚀</div>
-    <div id="desktopHint">חצים=הטיה • W/S=מצערת • G=גלגלים • F=מדפים • B=בלם • רווח=ירי • M=טיל • T=מטרות • K=קרב אוויר • E=נורים • P=הקפאה</div>
+    <div id="desktopHint">חצים=הטיה • W/S=מצערת • G=גלגלים • F=מדפים • B=בלם • רווח=ירי • M=טיל • T=מטרות • K=קרב אוויר • E=נורים • P=הקפאה • O=עכבר</div>
+    <div id="mStick"><i></i></div>
   </div>
 
   <div id="toolbar">
@@ -399,6 +405,7 @@
     <button class="cfg-btn" id="trafBtn">🛩 תנועה: מעט</button>
     <button class="cfg-btn" id="soundBtn">🔊 צליל</button>
     <button class="cfg-btn" id="camBtn">🎥 מצלמה</button>
+    <button class="cfg-btn" id="mouseBtn">🖱 עכבר: כבוי</button>
     <button class="cfg-btn" id="destBtn">🧭 יעד</button>
     <button class="cfg-btn" id="apBtn">🤖 אוטומטי</button>
     <button class="cfg-btn" id="warpBtn">⏩ ×1</button>
@@ -1895,11 +1902,38 @@
   // rolling on the wheels: nose-wheel steering, brakes, rotation and lift-off
   // gentle stick: input ramps up over ~0.6 s while a button is held (instead of jumping to full)
   const stick={r:0,p:0}, STICK_GAIN=0.55;
+  /* ---- mouse flight: click the view to capture the mouse (pointer lock). Moving it deflects a virtual stick that holds its position;
+     left button = gun, right = missile, wheel = throttle, middle button or Z = centre the stick, Esc releases the mouse ---- */
+  const MOUSE={on:false,inv:false,locked:false,x:0,y:0,sens:0.0032};
+  (function(){
+    const btn=document.getElementById('mouseBtn'), ind=document.getElementById('mStick'), dot=ind.querySelector('i'), cv=()=>renderer.domElement;
+    const label=()=>{ btn.textContent='🖱 עכבר: '+(!MOUSE.on?'כבוי':MOUSE.inv?'פעיל (הפוך)':'פעיל'); btn.classList.toggle('on',MOUSE.on); ind.style.display=MOUSE.on&&MOUSE.locked?'block':'none'; };
+    const draw=()=>{ dot.style.left=(50+MOUSE.x*42)+'%'; dot.style.top=(50+(-MOUSE.y)*42)+'%'; };
+    const centre=()=>{ MOUSE.x=0; MOUSE.y=0; draw(); };
+    function cycle(){ if(!MOUSE.on){ MOUSE.on=true; MOUSE.inv=false; } else if(!MOUSE.inv) MOUSE.inv=true; else { MOUSE.on=false; MOUSE.inv=false; if(document.pointerLockElement) document.exitPointerLock(); }
+      centre(); label(); if(MOUSE.on) showMsg(MOUSE.inv?'עכבר הפוך: עכבר קדימה = אף למטה':'לחץ על המסך כדי לשלוט בעכבר • Esc לשחרור',2600); }
+    window.__mouseCycle=cycle;
+    btn.addEventListener('click',cycle);
+    window.addEventListener('keydown',e=>{ if(e.repeat) return; if(e.key==='o'||e.key==='O'||e.key==='ם') cycle(); else if((e.key==='z'||e.key==='Z'||e.key==='ז')&&MOUSE.on) centre(); });
+    document.addEventListener('pointerlockchange',()=>{ MOUSE.locked=document.pointerLockElement===cv(); MOUSE.t0=performance.now(); if(!MOUSE.locked){ input.fire=false; centre(); } label(); });
+    document.addEventListener('pointerlockerror',()=>showMsg('הדפדפן לא איפשר לתפוס את העכבר',2200));
+    cv().addEventListener('mousedown',e=>{ if(MOUSE.on&&!MOUSE.locked&&e.button===0){ e.preventDefault(); centre(); try{ const r=cv().requestPointerLock(); if(r&&r.catch) r.catch(()=>{}); }catch(_){ } } });
+    document.addEventListener('mousemove',e=>{ if(!MOUSE.locked||paused||performance.now()-(MOUSE.t0||0)<150) return; const k=MOUSE.sens, cl=v=>Math.max(-200,Math.min(200,v||0));   /* the first events after capture can carry a bogus jump */
+      MOUSE.x=Math.max(-1,Math.min(1,MOUSE.x+cl(e.movementX)*k)); MOUSE.y=Math.max(-1,Math.min(1,MOUSE.y+cl(e.movementY)*k*(MOUSE.inv?1:-1)));
+      if(Math.abs(MOUSE.x)<0.03) MOUSE.x=0; if(Math.abs(MOUSE.y)<0.03) MOUSE.y=0; draw(); });
+    document.addEventListener('mousedown',e=>{ if(!MOUSE.locked) return; e.preventDefault();
+      if(e.button===0){ input.fire=true; if(state.onGround) showMsg('נשק מנוטרל על הקרקע',1200); } else if(e.button===2) launchMissile(); else if(e.button===1) centre(); });
+    document.addEventListener('mouseup',e=>{ if(MOUSE.locked&&e.button===0) input.fire=false; });
+    document.addEventListener('contextmenu',e=>{ if(MOUSE.locked) e.preventDefault(); });
+    window.addEventListener('wheel',e=>{ if(!MOUSE.locked) return; e.preventDefault(); e.stopPropagation(); state.throttle=Math.max(0,Math.min(1,state.throttle-Math.sign(e.deltaY)*0.05)); NAV.manualThr=true; },{passive:false,capture:true});
+    label();
+  })();
   function stepStick(dt){
     const tr=(input.rollRight?1:0)-(input.rollLeft?1:0), tp=(input.pitchUp?1:0)-(input.pitchDown?1:0);
     const mv=(c,t)=>{ const rate=(t===0||Math.sign(t)!==Math.sign(c)&&c!==0)?5:1.7; return c<t?Math.min(t,c+rate*dt):Math.max(t,c-rate*dt); };
     stick.r=mv(stick.r,tr); stick.p=mv(stick.p,tp);
     if(PAD.rOn) stick.r=PAD.r; if(PAD.pOn) stick.p=PAD.p;   // analog joystick overrides the keys / buttons
+    if(MOUSE.on&&MOUSE.locked){ const sh=v=>v*(0.35+0.65*Math.abs(v)); if(tr===0) stick.r=sh(MOUSE.x); if(tp===0) stick.p=sh(MOUSE.y); }   // mouse: a virtual stick that stays where you leave it
   }
   function groundStep(dt){
     const V=state.speed;
