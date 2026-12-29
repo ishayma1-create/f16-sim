@@ -1911,7 +1911,7 @@
     const draw=()=>{ dot.style.left=(50+MOUSE.x*42)+'%'; dot.style.top=(50+(-MOUSE.y)*42)+'%'; };
     const centre=()=>{ MOUSE.x=0; MOUSE.y=0; draw(); };
     function cycle(){ if(!MOUSE.on){ MOUSE.on=true; MOUSE.inv=false; } else if(!MOUSE.inv) MOUSE.inv=true; else { MOUSE.on=false; MOUSE.inv=false; if(document.pointerLockElement) document.exitPointerLock(); }
-      centre(); label(); if(MOUSE.on) showMsg(MOUSE.inv?'עכבר הפוך: עכבר קדימה = אף למטה':'לחץ על המסך כדי לשלוט בעכבר • Esc לשחרור',2600); }
+      centre(); label(); if(MOUSE.on) showMsg(MOUSE.inv?'עכבר הפוך: עכבר למעלה = אף למעלה':'לחץ על המסך כדי לשלוט בעכבר • Esc לשחרור',2600); }
     window.__mouseCycle=cycle;
     btn.addEventListener('click',cycle);
     window.addEventListener('keydown',e=>{ if(e.repeat) return; if(e.key==='o'||e.key==='O'||e.key==='ם') cycle(); else if((e.key==='z'||e.key==='Z'||e.key==='ז')&&MOUSE.on) centre(); });
@@ -1919,7 +1919,7 @@
     document.addEventListener('pointerlockerror',()=>showMsg('הדפדפן לא איפשר לתפוס את העכבר',2200));
     cv().addEventListener('mousedown',e=>{ if(MOUSE.on&&!MOUSE.locked&&e.button===0){ e.preventDefault(); centre(); try{ const r=cv().requestPointerLock(); if(r&&r.catch) r.catch(()=>{}); }catch(_){ } } });
     document.addEventListener('mousemove',e=>{ if(!MOUSE.locked||paused||performance.now()-(MOUSE.t0||0)<150) return; const k=MOUSE.sens, cl=v=>Math.max(-200,Math.min(200,v||0));   /* the first events after capture can carry a bogus jump */
-      MOUSE.x=Math.max(-1,Math.min(1,MOUSE.x+cl(e.movementX)*k)); MOUSE.y=Math.max(-1,Math.min(1,MOUSE.y+cl(e.movementY)*k*(MOUSE.inv?1:-1)));
+      MOUSE.x=Math.max(-1,Math.min(1,MOUSE.x+cl(e.movementX)*k)); MOUSE.y=Math.max(-1,Math.min(1,MOUSE.y+cl(e.movementY)*k*1.8*(MOUSE.inv?-1:1)));
       if(Math.abs(MOUSE.x)<0.03) MOUSE.x=0; if(Math.abs(MOUSE.y)<0.03) MOUSE.y=0; draw(); });
     document.addEventListener('mousedown',e=>{ if(!MOUSE.locked) return; e.preventDefault();
       if(e.button===0){ input.fire=true; if(state.onGround) showMsg('נשק מנוטרל על הקרקע',1200); } else if(e.button===2) launchMissile(); else if(e.button===1) centre(); });
@@ -1933,7 +1933,7 @@
     const mv=(c,t)=>{ const rate=(t===0||Math.sign(t)!==Math.sign(c)&&c!==0)?5:1.7; return c<t?Math.min(t,c+rate*dt):Math.max(t,c-rate*dt); };
     stick.r=mv(stick.r,tr); stick.p=mv(stick.p,tp);
     if(PAD.rOn) stick.r=PAD.r; if(PAD.pOn) stick.p=PAD.p;   // analog joystick overrides the keys / buttons
-    if(MOUSE.on&&MOUSE.locked){ const sh=v=>v*(0.35+0.65*Math.abs(v)); if(tr===0) stick.r=sh(MOUSE.x); if(tp===0) stick.p=sh(MOUSE.y); }   // mouse: a virtual stick that stays where you leave it
+    if(MOUSE.on&&MOUSE.locked){ const sh=v=>v*(0.35+0.65*Math.abs(v)); if(tr===0) stick.r=sh(MOUSE.x); if(tp===0) stick.p=MOUSE.y*(0.6+0.4*Math.abs(MOUSE.y)); }   // mouse: a virtual stick that stays where you leave it
   }
   function groundStep(dt){
     const V=state.speed;
