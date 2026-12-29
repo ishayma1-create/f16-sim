@@ -1164,8 +1164,11 @@
           e.data=el; fin(true);
         }catch(err){ fin(false); }
       };
-      img.onerror=()=>fin(false);
-      img.src='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+e.z+'/'+e.ux+'/'+e.ey+'.png';
+      const hosts=['https://s3.amazonaws.com/elevation-tiles-prod/','https://elevation-tiles-prod.s3.amazonaws.com/']; let hk=0;
+      img.onerror=()=>{ if(hk<hosts.length){ img.src=hosts[hk++]+'terrarium/'+e.z+'/'+e.ux+'/'+e.ey+'.png'; return; }
+        /* no elevation server reachable: keep the real map, on flat ground, rather than dropping to the simulated world */
+        e.data=new Float32Array(65536); e.flat=true; if(!REAL.flatSaid&&e.gen===REAL.gen){ REAL.flatSaid=true; showMsg('אין גישה לנתוני גובה — המפה האמיתית מוצגת על קרקע שטוחה',4500); } fin(true); };
+      img.onerror();
     }
   }
   // best available ground height (finest loaded elevation tile)
@@ -1292,10 +1295,11 @@
   }
   function loadImagery(n,done){
     const z=n.z, N=Math.pow(2,z), ux=((n.x%N)+N)%N;
-    const urls=['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/'+z+'/'+n.y+'/'+ux];
+    const urls=['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/'+z+'/'+n.y+'/'+ux,'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/'+z+'/'+n.y+'/'+ux];
     if(z<=14) urls.push('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/'+z+'/'+n.y+'/'+ux+'.jpg');
     let k=0;
     const giveUp=()=>{
+      if(n.z===REAL.rootZ&&!REAL.imgSaid&&n.gen===REAL.gen){ REAL.imgSaid=true; showMsg('אין גישה לתמונות הלוויין — בדוק חיבור או חוסם פרסומות',5000); }
       if(n.z>REAL.rootZ){ n.failed=true; freeMesh(n); } else n.ready=true;
       done();
     };
@@ -1439,7 +1443,7 @@
   }
   function startRealWorld(loc){
     REAL.gen++; clearAll(); REAL.ver=(REAL.ver||0)+1; clearLabelData(); resetWeapons();
-    resetCamera(); REAL.loc=loc; REAL.lat0=loc.lat; REAL.lon0=loc.lon; REAL.ready=false; REAL.lastGround=0; REAL.tickN=0;
+    resetCamera(); REAL.flatSaid=false; REAL.imgSaid=false; REAL.loc=loc; REAL.lat0=loc.lat; REAL.lon0=loc.lon; REAL.ready=false; REAL.lastGround=0; REAL.tickN=0;
     REAL.tileM=40075017*Math.cos(loc.lat*Math.PI/180)/Math.pow(2,REAL.rootZ);
     setWorldMode(true);
     const sp=startXZ(loc); REAL.sx=sp.x; REAL.sz=sp.z;
@@ -1447,7 +1451,7 @@
     setAttitude(state.heading,0,0); setConfig({ground:false,gear:0,flaps:0});
     showMsg('טוען מפת עולם: '+loc.name+'…',60000);
     clearTimeout(REAL.timer);
-    REAL.timer=setTimeout(()=>{ if(REAL.active&&!REAL.ready) failReal('טעינת המפה נכשלה — עולם מדומה'); },15000);
+    REAL.timer=setTimeout(()=>{ if(REAL.active&&!REAL.ready) failReal('טעינת המפה נכשלה — עולם מדומה'); },30000);
   }
   function useProcedural(msg,mode){
     clearTimeout(REAL.timer); REAL.gen++; clearAll(); clearLabelData(); resetWeapons(); REAL.ready=false;
