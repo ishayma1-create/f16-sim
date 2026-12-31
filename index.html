@@ -3343,7 +3343,7 @@
 
   // ---------------- Realistic cockpit: second render pass (own scene + near-plane 0.05 camera) ----------------
   const COCK={scene:new THREE.Scene(), cam:new THREE.PerspectiveCamera(72,1,0.05,30), yaw:0, pitch:0, focus:false, panelT:0, drag:null, lastTap:{t:0,x:0,y:0}};
-  const EYE=new THREE.Vector3(0,1.08,-2.5);
+  const EYE=new THREE.Vector3(0,1.17,-2.48);   // pilot sits high and sees over the panel
   const lookQ=new THREE.Quaternion(), _le=new THREE.Euler(0,0,0,'YXZ'), _iq=new THREE.Quaternion();
   const cAmb=new THREE.AmbientLight(0xffffff,0.70), cSun=new THREE.DirectionalLight(0xfff1dd,0.85), cHemi=new THREE.HemisphereLight(0xcfe6ff,0x3a3f46,0.45);
   COCK.scene.add(cAmb,cSun,cHemi);
@@ -3382,22 +3382,22 @@
   // front deck, glareshield, panel bezel
   // instrument panel: 0.88 x 0.495 m, about 0.6 m in front of the eyes, tilted back a little (as in the real jet)
   const PNW=0.88, PNH=0.495;
-  const panelG=new THREE.Group(); panelG.position.set(0,0.735,-3.10); panelG.rotation.x=-0.26; COCK.scene.add(panelG);
+  const panelG=new THREE.Group(); panelG.position.set(0,0.625,-3.13); panelG.rotation.x=-0.26; COCK.scene.add(panelG);
   cBox(PNW+0.05,PNH+0.05,0.04,CM.black,0,0,-0.022,panelG);
   // glareshield: dark shroud from the panel's top edge forward, with a padded lip
-  const glare=cBox(PNW+0.10,0.05,0.50,CM.black,0,0.995,-3.43); glare.rotation.x=0.05;
-  { const lip=new THREE.Mesh(new THREE.CylinderGeometry(0.028,0.028,PNW+0.10,10),CM.grip); lip.rotation.z=Math.PI/2; lip.position.set(0,0.99,-3.18); COCK.scene.add(lip); }
-  [-1,1].forEach(sx=>{ const cheek=cBox(0.035,0.50,0.16,CM.black,sx*(PNW/2+0.03),0.735,-3.12); cheek.rotation.x=-0.26; });
+  const glare=cBox(PNW+0.10,0.035,0.20,CM.black,0,0.885,-3.31); glare.rotation.x=0.05;
+  { const lip=new THREE.Mesh(new THREE.CylinderGeometry(0.028,0.028,PNW+0.10,10),CM.grip); lip.rotation.z=Math.PI/2; lip.position.set(0,0.88,-3.21); COCK.scene.add(lip); }
+  [-1,1].forEach(sx=>{ const cheek=cBox(0.035,0.50,0.16,CM.black,sx*(PNW/2+0.03),0.625,-3.15); cheek.rotation.x=-0.26; });
   // pilot's legs (flight suit) running to the rudder pedals
   { const SUIT=new THREE.MeshLambertMaterial({color:0x4a5039}), BOOT=new THREE.MeshLambertMaterial({color:0x1a1b1c});
     const limb=(a,b,r0,r1,mat)=>{ const d=new THREE.Vector3().subVectors(b,a), L=d.length(), m=new THREE.Mesh(new THREE.CylinderGeometry(r1,r0,L,12),mat);
       m.position.copy(a).addScaledVector(d,0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize()); COCK.scene.add(m); return m; };
-    [-1,1].forEach(sx=>{ const hip=new THREE.Vector3(sx*0.12,0.56,-2.25), knee=new THREE.Vector3(sx*0.15,0.70,-2.80), ank=new THREE.Vector3(sx*0.17,0.36,-3.08);
+    [-1,1].forEach(sx=>{ const hip=new THREE.Vector3(sx*0.12,0.53,-2.25), knee=new THREE.Vector3(sx*0.15,0.60,-2.82), ank=new THREE.Vector3(sx*0.17,0.26,-3.10);
       limb(hip,knee,0.085,0.07,SUIT); limb(knee,ank,0.065,0.05,SUIT); const kn=new THREE.Mesh(new THREE.SphereGeometry(0.07,12,8),SUIT); kn.position.copy(knee); COCK.scene.add(kn);
       const bt=cBox(0.09,0.08,0.22,BOOT,ank.x,ank.y-0.03,ank.z-0.06); bt.rotation.x=-0.5; });
     // kneeboard on the right thigh
     const kb=cBox(0.15,0.008,0.22,new THREE.MeshLambertMaterial({color:0xe9e4d6}),0.14,0.665,-2.58); kb.rotation.x=0.25; }
-  cBox(PNW,0.40,0.06,CM.dark,0,0.30,-3.02);                               // lower panel / leg well
+  cBox(PNW,0.40,0.06,CM.dark,0,0.19,-3.05);                               // lower panel / leg well
   // ejection seat handle between the knees (yellow and black)
   { const cv=document.createElement('canvas'); cv.width=64; cv.height=8; const g2=cv.getContext('2d'); for(let i=0;i<8;i++){ g2.fillStyle=i%2?'#111':'#f2c200'; g2.fillRect(i*8,0,8,8); }
     const tx=new THREE.CanvasTexture(cv); tx.wrapS=THREE.RepeatWrapping; tx.repeat.set(3,1);
@@ -3405,12 +3405,12 @@
   const panelTex=new THREE.CanvasTexture(panelCv); panelTex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy()); panelTex.generateMipmaps=false; panelTex.minFilter=THREE.LinearFilter;
   const panelMesh=new THREE.Mesh(new THREE.PlaneGeometry(PNW,PNH),new THREE.MeshBasicMaterial({map:panelTex})); panelMesh.position.z=0.006; panelG.add(panelMesh);
   // throttle (left console) and side stick (right console)
-  const thrP=new THREE.Group(); thrP.position.set(-0.48,0.715,-2.72); COCK.scene.add(thrP);
+  const thrP=new THREE.Group(); thrP.position.set(-0.48,0.69,-2.72); COCK.scene.add(thrP);
   cBox(0.14,0.012,0.50,CM.metal,0,0,0.02,thrP);                           // quadrant slot plate
   const thrL=new THREE.Group(); thrL.scale.setScalar(0.85); thrP.add(thrL);
   { const arm=new THREE.Mesh(new THREE.CylinderGeometry(0.011,0.014,0.17,8),CM.metal); arm.position.y=0.085; thrL.add(arm);
     cBox(0.045,0.04,0.12,CM.grip,0,0.19,-0.01,thrL); cBox(0.014,0.02,0.02,CM.red,0.0,0.215,-0.045,thrL); }
-  const stkP=new THREE.Group(); stkP.position.set(0.47,0.71,-2.70); COCK.scene.add(stkP);
+  const stkP=new THREE.Group(); stkP.position.set(0.45,0.66,-2.70); COCK.scene.add(stkP);
   cBox(0.08,0.02,0.08,CM.black,0,0,0,stkP);
   const stkL=new THREE.Group(); stkL.scale.setScalar(0.8); stkP.add(stkL);
   { const rod=new THREE.Mesh(new THREE.CylinderGeometry(0.014,0.016,0.15,8),CM.metal); rod.position.y=0.075; stkL.add(rod);
@@ -3455,11 +3455,12 @@
     new THREE.MeshPhongMaterial({color:0x9fc4d8,transparent:true,opacity:0.07,side:THREE.BackSide,depthWrite:false,shininess:90,specular:0xffffff}));
   glass.scale.set(CC.rx*0.99,CC.ry*0.99,CC.rz*0.99); glass.position.set(0,CC.y,CC.z); COCK.scene.add(glass);
   // HUD unit + combiner glass
-  cBox(0.24,0.09,0.30,CM.black,0,1.045,-3.36);                            // HUD unit on the glareshield
-  cBox(0.20,0.02,0.05,CM.metal,0,1.095,-3.24);
-  { const cg=new THREE.Group(); cg.position.set(0,1.185,-3.35); cg.rotation.x=0.30; COCK.scene.add(cg);
-    const cgl=new THREE.Mesh(new THREE.PlaneGeometry(0.24,0.17),new THREE.MeshBasicMaterial({color:0x86ffc0,transparent:true,opacity:0.07,depthWrite:false})); cg.add(cgl);
-    [-1,1].forEach(sx=>cBox(0.012,0.18,0.012,CM.black,sx*0.125,0,0,cg)); cBox(0.26,0.012,0.012,CM.black,0,0.088,0,cg); cBox(0.26,0.016,0.016,CM.black,0,-0.088,0,cg); }
+  cBox(0.15,0.06,0.18,CM.black,0,0.93,-3.40);                            // HUD unit on the glareshield
+  cBox(0.16,0.012,0.04,CM.metal,0,0.972,-3.30);
+  [-1,1].forEach(sx=>cBox(0.012,0.12,0.012,CM.black,sx*0.09,1.02,-3.40));
+  { const cg=new THREE.Group(); cg.position.set(0,1.10,-3.40); cg.rotation.x=0.30; COCK.scene.add(cg);
+    const cgl=new THREE.Mesh(new THREE.PlaneGeometry(0.20,0.14),new THREE.MeshBasicMaterial({color:0x86ffc0,transparent:true,opacity:0.06,depthWrite:false})); cg.add(cgl);
+    [-1,1].forEach(sx=>cBox(0.005,0.145,0.005,CM.black,sx*0.102,0,0,cg)); cBox(0.21,0.005,0.005,CM.black,0,0.072,0,cg); cBox(0.21,0.008,0.008,CM.black,0,-0.072,0,cg); }
   // glass sheen over the instrument panel (shifts a little as you look around)
   const sheenCv=document.createElement('canvas'); sheenCv.width=256; sheenCv.height=64; { const g=sheenCv.getContext('2d'), gr=g.createLinearGradient(0,0,256,64);
     gr.addColorStop(0,'rgba(255,255,255,0)'); gr.addColorStop(0.35,'rgba(255,255,255,0.10)'); gr.addColorStop(0.46,'rgba(255,255,255,0.02)'); gr.addColorStop(0.58,'rgba(255,255,255,0.08)'); gr.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=gr; g.fillRect(0,0,256,64); }
@@ -3511,7 +3512,8 @@
     if(bg!==gLast){ gfx.style.background=bg; gLast=bg; }
     gfx.style.opacity=op.toFixed(3);
   }
-  function cockpitEnter(){ COCK.yaw=0; COCK.pitch=0; COCK.focus=false; COCK.panelT=1; }
+  function cockpitEnter(){ COCK.yaw=0; COCK.pitch=COCK_PITCH0; COCK.focus=false; COCK.panelT=1; }
+  const COCK_PITCH0=-0.13;   // default glance: a little down, so the panel and the view ahead share the screen
   function cockFov(){
     const aspect=camera.aspect||1.6; let f=72;
     if(aspect<1.5){ f=Math.min(100,2*Math.atan(Math.tan(37.5*D2R)/aspect)/D2R); }
@@ -3558,7 +3560,7 @@
     el.addEventListener('pointerdown',e=>{
       if(CAM.mode!==1) return;
       const now=performance.now(), L=COCK.lastTap;
-      if(now-L.t<340 && Math.hypot(e.clientX-L.x,e.clientY-L.y)<30){ COCK.focus=!COCK.focus; COCK.yaw=0; COCK.pitch=0; showMsg(COCK.focus?'התמקדות במכשירים — הקשה כפולה לחזרה':'מבט קדימה',1200); L.t=0; COCK.drag=null; return; }
+      if(now-L.t<340 && Math.hypot(e.clientX-L.x,e.clientY-L.y)<30){ COCK.focus=!COCK.focus; COCK.yaw=0; COCK.pitch=COCK_PITCH0; showMsg(COCK.focus?'התמקדות במכשירים — הקשה כפולה לחזרה':'מבט קדימה',1200); L.t=0; COCK.drag=null; return; }
       L.t=now; L.x=e.clientX; L.y=e.clientY;
       COCK.drag={id:e.pointerId,x:e.clientX,y:e.clientY};
     });
