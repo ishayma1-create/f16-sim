@@ -263,6 +263,7 @@
   #pitchGroup, #rollGroup, #throttleGroup{ gap:5px; }
   @media (pointer:coarse){ #desktopHint{ display:none; } #mouseBtn{ display:none; } }
   #mStick{ position:fixed; left:50%; bottom:168px; width:76px; height:76px; margin-left:72px; border:2px solid rgba(120,255,160,.55); border-radius:50%; pointer-events:none; display:none; z-index:30; box-shadow:0 0 0 1px rgba(0,0,0,.35); }
+  .cockView #mStick{ left:22px; margin-left:0; bottom:auto; top:150px; }   /* keep the mouse-stick ring off the MFDs in the cockpit */
   #mStick::before,#mStick::after{ content:''; position:absolute; background:rgba(120,255,160,.35); }
   #mStick::before{ left:50%; top:6px; bottom:6px; width:1px; }
   #mStick::after{ top:50%; left:6px; right:6px; height:1px; }
@@ -2226,7 +2227,7 @@
     camera.near=cock?1.5:(REAL.active?5:3);
     camera.updateProjectionMatrix();
     canopy.visible=tub.visible=head.visible=visor.visible=!cock;
-    ['adiBox','ladderClip','waterline','speedTapeBox','altTapeBox','hdgTapeBox','gBox','ilsBox','speedReadout','altReadout','hdgPointer'].forEach(id=>{ const el=document.getElementById(id); if(el) el.style.visibility=cock?'hidden':''; });   // the panel and the combiner HUD replace them
+    document.body.classList.toggle('cockView',!!cock); ['adiBox','ladderClip','waterline','speedTapeBox','altTapeBox','hdgTapeBox','gBox','ilsBox','speedReadout','altReadout','hdgPointer'].forEach(id=>{ const el=document.getElementById(id); if(el) el.style.visibility=cock?'hidden':''; });   // the panel and the combiner HUD replace them
   }
   function cycleCamera(){
     CAM.mode=(CAM.mode+1)%3; applyCamMode(); resetCamera();
@@ -3754,9 +3755,9 @@
   function hudProj(v){ if(v.z>-0.02) return null; const u=v.x/(-v.z), w=v.y/(-v.z); return [HUDF.cw/2+u/HUDF.fx*HUDF.cw/2, HUDF.ch/2-w/HUDF.fy*HUDF.ch/2]; }
   function worldDirToHud(x,y,z){ _hv.set(x,y,z).applyQuaternion(_hq); return hudProj(_hv); }
   function drawCombinerHUD(){
-    const g=hg, W=HUDF.cw, H=HUDF.ch, C='#46ff7a'; g.clearRect(0,0,W,H);
+    const g=hg, W=HUDF.cw, H=HUDF.ch, C='#5dff8c'; g.clearRect(0,0,W,H);
     _hq.copy(state.q).invert();
-    g.strokeStyle=C; g.fillStyle=C; g.lineWidth=5; g.font='bold 40px "Courier New",monospace'; g.textBaseline='middle'; g.shadowColor=C; g.shadowBlur=6;
+    g.strokeStyle=C; g.fillStyle=C; g.lineWidth=6; g.font='bold 46px "Courier New",monospace'; g.textBaseline='middle'; g.shadowColor=C; g.shadowBlur=6;
     const hd=state.heading, ch=Math.cos(hd), sh=Math.sin(hd);
     // pitch ladder (conformal)
     for(let p=-90;p<=90;p+=5){ const pr=p*Math.PI/180, cp=Math.cos(pr), sp=Math.sin(pr);
