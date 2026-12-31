@@ -2114,7 +2114,7 @@
     camera.near=cock?1.5:(REAL.active?5:3);
     camera.updateProjectionMatrix();
     canopy.visible=tub.visible=head.visible=visor.visible=!cock;
-    const ab=document.getElementById('adiBox'); if(ab) ab.style.visibility=cock?'hidden':'';   // the panel has a real ADI
+    ['adiBox','ladderClip','waterline','speedTapeBox','altTapeBox','hdgTapeBox','gBox','ilsBox','speedReadout','altReadout','hdgPointer'].forEach(id=>{ const el=document.getElementById(id); if(el) el.style.visibility=cock?'hidden':''; });   // the panel and the combiner HUD replace them
   }
   function cycleCamera(){
     CAM.mode=(CAM.mode+1)%3; applyCamMode(); resetCamera();
@@ -3515,10 +3515,17 @@
   // HUD unit + combiner glass
   cBox(0.15,0.06,0.18,CM.black,0,0.93,-3.40);                            // HUD unit on the glareshield
   cBox(0.16,0.012,0.04,CM.metal,0,0.972,-3.30);
-  [-1,1].forEach(sx=>cBox(0.012,0.12,0.012,CM.black,sx*0.09,1.02,-3.40));
-  { const cg=new THREE.Group(); cg.position.set(0,1.10,-3.40); cg.rotation.x=0.30; COCK.scene.add(cg);
-    const cgl=new THREE.Mesh(new THREE.PlaneGeometry(0.20,0.14),new THREE.MeshBasicMaterial({color:0x86ffc0,transparent:true,opacity:0.06,depthWrite:false})); cg.add(cgl);
-    [-1,1].forEach(sx=>cBox(0.005,0.145,0.005,CM.black,sx*0.102,0,0,cg)); cBox(0.21,0.005,0.005,CM.black,0,0.072,0,cg); cBox(0.21,0.008,0.008,CM.black,0,-0.072,0,cg); }
+  [-1,1].forEach(sx=>cBox(0.012,0.10,0.012,CM.black,sx*0.09,1.00,-3.40));
+  { const cg=new THREE.Group(); cg.position.set(0,1.16,-3.40); cg.rotation.x=0.22; COCK.scene.add(cg);
+    const cgl=new THREE.Mesh(new THREE.PlaneGeometry(0.40,0.30),new THREE.MeshBasicMaterial({color:0x86ffc0,transparent:true,opacity:0.05,depthWrite:false})); cg.add(cgl);
+    [-1,1].forEach(sx=>cBox(0.006,0.305,0.006,CM.black,sx*0.202,0,0,cg)); cBox(0.41,0.006,0.006,CM.black,0,0.151,0,cg); cBox(0.41,0.010,0.010,CM.black,0,-0.151,0,cg); }
+  /* ---- collimated HUD: symbols are computed as directions in the aircraft frame and drawn on a plane in front of the eye,
+     so the horizon line lies on the real horizon and the flight-path marker shows where the jet is really going ---- */
+  const HUDF={fx:Math.tan(13*Math.PI/180), fy:Math.tan(10*Math.PI/180), D:1.2, cw:1024, ch:792, t:0};
+  const hudCv=document.createElement('canvas'); hudCv.width=HUDF.cw; hudCv.height=HUDF.ch; const hg=hudCv.getContext('2d');
+  const hudTex=new THREE.CanvasTexture(hudCv); hudTex.minFilter=THREE.LinearFilter; hudTex.generateMipmaps=false;
+  const hudMesh=new THREE.Mesh(new THREE.PlaneGeometry(2*HUDF.D*HUDF.fx,2*HUDF.D*HUDF.fy),new THREE.MeshBasicMaterial({map:hudTex,transparent:true,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending}));
+  hudMesh.renderOrder=999; COCK.scene.add(hudMesh);
   // glass sheen over the instrument panel (shifts a little as you look around)
   const sheenCv=document.createElement('canvas'); sheenCv.width=256; sheenCv.height=64; { const g=sheenCv.getContext('2d'), gr=g.createLinearGradient(0,0,256,64);
     gr.addColorStop(0,'rgba(255,255,255,0)'); gr.addColorStop(0.35,'rgba(255,255,255,0.10)'); gr.addColorStop(0.46,'rgba(255,255,255,0.02)'); gr.addColorStop(0.58,'rgba(255,255,255,0.08)'); gr.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=gr; g.fillRect(0,0,256,64); }
@@ -3603,6 +3610,45 @@
     sheenTex.offset.x=(COCK.yaw*0.12)%1;
     // instrument panel texture ~16 Hz
     COCK.panelT+=dt; if(COCK.panelT>0.06){ COCK.panelT=0; drawPanel(); panelTex.needsUpdate=true; }
+    hudMesh.position.set(EYE.x,EYE.y+sink,EYE.z-HUDF.D);
+    HUDF.t+=dt; if(HUDF.t>0.045){ HUDF.t=0; drawCombinerHUD(); hudTex.needsUpdate=true; }
+  }
+  const _hq=new THREE.Quaternion(), _hv=new THREE.Vector3(), _hr=new THREE.Vector3();
+  function hudProj(v){ if(v.z>-0.02) return null; const u=v.x/(-v.z), w=v.y/(-v.z); return [HUDF.cw/2+u/HUDF.fx*HUDF.cw/2, HUDF.ch/2-w/HUDF.fy*HUDF.ch/2]; }
+  function worldDirToHud(x,y,z){ _hv.set(x,y,z).applyQuaternion(_hq); return hudProj(_hv); }
+  function drawCombinerHUD(){
+    const g=hg, W=HUDF.cw, H=HUDF.ch, C='#46ff7a'; g.clearRect(0,0,W,H);
+    _hq.copy(state.q).invert();
+    g.strokeStyle=C; g.fillStyle=C; g.lineWidth=5; g.font='bold 40px "Courier New",monospace'; g.textBaseline='middle'; g.shadowColor=C; g.shadowBlur=6;
+    const hd=state.heading, ch=Math.cos(hd), sh=Math.sin(hd);
+    // pitch ladder (conformal)
+    for(let p=-90;p<=90;p+=5){ const pr=p*Math.PI/180, cp=Math.cos(pr), sp=Math.sin(pr);
+      const dx=sh*cp, dy=sp, dz=-ch*cp, half=p===0?0.20:0.075, gap=p===0?0.035:0.03;
+      const a=worldDirToHud(dx+ch*half,dy,dz+sh*half), b=worldDirToHud(dx+ch*gap,dy,dz+sh*gap), c=worldDirToHud(dx-ch*gap,dy,dz-sh*gap), d=worldDirToHud(dx-ch*half,dy,dz-sh*half);
+      if(!a||!b||!c||!d) continue; if(Math.max(a[1],d[1])<-60||Math.min(a[1],d[1])>H+60) continue;
+      g.setLineDash(p<0?[14,10]:[]); g.beginPath(); g.moveTo(a[0],a[1]); g.lineTo(b[0],b[1]); g.moveTo(c[0],c[1]); g.lineTo(d[0],d[1]); g.stroke(); g.setLineDash([]);
+      if(p!==0){ const tk=p>0?16:-16, nx=(a[1]-d[1]), ny=(d[0]-a[0]), nl=Math.hypot(nx,ny)||1; g.beginPath(); g.moveTo(a[0],a[1]); g.lineTo(a[0]+nx/nl*tk,a[1]+ny/nl*tk); g.moveTo(d[0],d[1]); g.lineTo(d[0]+nx/nl*tk,d[1]+ny/nl*tk); g.stroke();
+        g.textAlign='left'; g.fillText(String(Math.abs(p)),a[0]+8,a[1]); } }
+    // gun cross at the boresight
+    g.beginPath(); g.moveTo(W/2-16,H/2-150); g.lineTo(W/2+16,H/2-150); g.moveTo(W/2,H/2-166); g.lineTo(W/2,H/2-134); g.stroke();
+    // flight-path marker
+    const vx=state._vx||0, vy=state._vy||0, vz=state._vz||0;
+    const fp=(Math.hypot(vx,vy,vz)>5)?worldDirToHud(vx,vy,vz):[W/2,H/2];
+    if(fp){ const fx=Math.max(30,Math.min(W-30,fp[0])), fy=Math.max(30,Math.min(H-30,fp[1])); g.beginPath(); g.arc(fx,fy,20,0,Math.PI*2); g.moveTo(fx-20,fy); g.lineTo(fx-52,fy); g.moveTo(fx+20,fy); g.lineTo(fx+52,fy); g.moveTo(fx,fy-20); g.lineTo(fx,fy-40); g.stroke(); }
+    // airspeed and altitude boxes, Mach, G, heading tape
+    const kt=Math.round(state.speed*1.94384), ft=Math.round(state.y*3.28084), mach=state.speed/soundSpeed(state.y);
+    g.textAlign='center'; g.strokeRect(90,H/2-32,170,64); g.fillText(String(kt),175,H/2); g.strokeRect(W-290,H/2-32,200,64); g.fillText(ft.toLocaleString('en-US'),W-190,H/2);
+    g.textAlign='left'; g.fillText('M '+mach.toFixed(2),90,H/2+76); g.fillText('G '+(state.g||1).toFixed(1),90,H/2-76); g.fillText('VS '+Math.round((vy||0)*196.85),W-290,H/2+76);
+    let hdg=hd/(Math.PI/180); hdg=((hdg%360)+360)%360;
+    g.textAlign='center'; g.beginPath(); for(let k=-25;k<=25;k+=5){ const v=Math.round(hdg/5)*5+k, xx=W/2+(v-hdg)*13; if(xx<W/2-300||xx>W/2+300) continue; g.moveTo(xx,78); g.lineTo(xx,v%10===0?56:66); if(v%10===0) g.fillText(String(((v%360)+360)%360/10|0).padStart(2,'0'),xx,28); } g.stroke();
+    g.beginPath(); g.moveTo(W/2,86); g.lineTo(W/2-12,104); g.lineTo(W/2+12,104); g.closePath(); g.fill();
+    // weapons / config line, ILS needles, locked target box
+    g.textAlign='left'; g.fillText((state.gearPos>0.5?'GEAR DN  ':'')+'GUN '+WPN.gun+'  AAM '+WPN.aam+(state.throttle>0.86?'  AB':''),90,H-40);
+    const li=LAND.info; if(li&&!state.onGround&&li.G.dist>-100&&li.G.dist<20000&&Math.abs(li.G.hd)<Math.PI/3){ const G=li.G, locDeg=Math.atan2(G.lat,Math.max(50,G.dist))*180/Math.PI, gsDev=G.gsa-li.rw.gs;
+      const lx=W/2+Math.max(-1,Math.min(1,-locDeg/2.5))*170, ly=H/2+Math.max(-1,Math.min(1,gsDev/0.7))*170; g.lineWidth=7; g.beginPath(); g.moveTo(lx,H/2-170); g.lineTo(lx,H/2+170); g.moveTo(W/2-170,ly); g.lineTo(W/2+170,ly); g.stroke(); g.lineWidth=5;
+      g.textAlign='right'; g.fillText('ILS '+li.rw.id+' '+(Math.max(0,G.dist)/1852).toFixed(1),W-90,H-40); }
+    if(WPN.lock&&WPN.lock.pos&&!WPN.lock.dead){ const t=WPN.lock.pos, q=worldDirToHud(t.x-state.x,t.y-state.y,t.z-state.z); if(q){ g.strokeRect(q[0]-22,q[1]-22,44,44); g.textAlign='left'; g.fillText((Math.hypot(t.x-state.x,t.z-state.z)/1852).toFixed(1),q[0]+28,q[1]-22); } }
+    g.shadowBlur=0;
   }
   function renderAll(){
     renderer.render(scene,camera);
