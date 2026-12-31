@@ -61,6 +61,12 @@
   #waterline svg{ width:100%; height:100%; overflow:visible; }
 
   /* pitch ladder container: rotates with bank, translates with pitch */
+  #ilsBox{ position:absolute; left:50%; top:50%; width:180px; height:180px; margin:-90px 0 0 -90px; pointer-events:none; display:none; z-index:6; }
+  #ilsBox::before{ content:''; position:absolute; inset:0; border:1px dashed rgba(57,255,106,.30); border-radius:4px; }
+  #ilsLoc{ position:absolute; top:6px; bottom:6px; left:50%; width:3px; margin-left:-1.5px; background:#ffd23a; box-shadow:0 0 5px #ffd23a; }
+  #ilsGs{ position:absolute; left:6px; right:6px; top:50%; height:3px; margin-top:-1.5px; background:#ffd23a; box-shadow:0 0 5px #ffd23a; }
+  #ilsCtr{ position:absolute; left:50%; top:50%; width:14px; height:14px; margin:-7px 0 0 -7px; border:2px solid #39ff6a; border-radius:50%; }
+  #ilsTxt{ position:absolute; top:100%; left:-90px; right:-90px; margin-top:8px; text-align:center; direction:rtl; unicode-bidi:isolate; color:#39ff6a; font:bold 13px 'Courier New',monospace; text-shadow:0 0 3px #000,0 0 2px #000; white-space:nowrap; }
   #ladderClip{
     top:0; left:0; right:0; bottom:0;
     overflow:hidden;
@@ -351,6 +357,7 @@
   <div id="rwrBox"></div>
   <div id="sceneWrap">
     <div id="hudLayer">
+      <div id="ilsBox"><div id="ilsLoc"></div><div id="ilsGs"></div><div id="ilsCtr"></div><div id="ilsTxt"></div></div>
       <div id="ladderClip" class="hud-el">
         <div id="ladderRotate"><div id="ladderTranslate"></div></div>
       </div>
@@ -1410,9 +1417,9 @@
       const g=realGround(sp.x,sp.z); state.y=(g===null?0:g)+GEAR_H;
     } else if(m==='approach'){
       const d=loc.dist||9000, g0=realGround(0,0), g1=realGround(sp.x,sp.z);
-      state.speed=80; state.throttle=0.15;
+      state.speed=73; state.throttle=0.45;
       setAttitude(h,-3*Math.PI/180,0); setConfig({ground:false,gear:1,flaps:2});
-      state.y=(g0!==null?g0:(g1!==null?g1:0))+d*Math.tan(3*Math.PI/180)+40;
+      state.y=(g0!==null?g0:(g1!==null?g1:0))+(d+300)*Math.tan(3*Math.PI/180);   // on the glideslope to the aim point 300 m past the threshold
     } else {
       state.speed=170; state.throttle=0.55;
       setAttitude(h,0,0); setConfig({ground:false,gear:0,flaps:0});
@@ -1881,8 +1888,8 @@
       state.x=0; state.z=1130; state.speed=0; state.throttle=0;
       setAttitude(0,0,0); setConfig({ground:true,gear:1,flaps:1}); state.y=35+GEAR_H;
     } else if(mode==='approach'){
-      state.x=0; state.z=4000; state.speed=80; state.throttle=0.15;
-      setAttitude(0,-3*Math.PI/180,0); setConfig({ground:false,gear:1,flaps:2}); state.y=35+2800*0.0524+70;
+      state.x=0; state.z=4000; state.speed=73; state.throttle=0.45;
+      setAttitude(0,-3*Math.PI/180,0); setConfig({ground:false,gear:1,flaps:2}); state.y=35+(4000-900)*0.0524;   // on the 3° glideslope to the aim point
     } else {
       state.x=0; state.y=900; state.z=0; state.speed=170; state.throttle=0.55;
       setAttitude(0,0,0); setConfig({ground:false,gear:0,flaps:0});
@@ -1892,6 +1899,56 @@
   function crashNow(msg){ state.crashed=true; showMsg(msg+' — לוחצים איפוס טיסה',4000); }
 
   // wheels/belly reach the ground while flying: decide between landing and crash
+  // ================= Landing aid: ILS needles on the HUD, PAPI + approach lights, landing score =================
+  const LAND={best:+(localStorage.getItem('f16landBest')||0), lastScore:null, papi:[], appr:[], grp:new THREE.Group(), info:null, t:0};
+  scene.add(LAND.grp);
+  { const pole=new THREE.MeshLambertMaterial({color:0x444444});
+    for(let i=0;i<4;i++){ const m=new THREE.Mesh(new THREE.BoxGeometry(2.2,1.4,0.8),new THREE.MeshBasicMaterial({color:0xff2a1a})); LAND.grp.add(m); LAND.papi.push(m); }
+    for(let i=0;i<12;i++){ const m=new THREE.Mesh(new THREE.BoxGeometry(1.6,1.0,1.6),new THREE.MeshBasicMaterial({color:0xfff6d0})); LAND.grp.add(m); LAND.appr.push(m); }
+    LAND.grp.visible=false; }
+  /* the runway being approached: Ben Gurion 12 in the real world, the airfield's runway in the simulated one (a carrier can override) */
+  function runwayNow(){
+    if(typeof CARRIER!=='undefined'&&CARRIER.on) return CARRIER.runway();
+    const R=Math.PI/180;
+    if(REAL.active){ if(!REAL.ready) return null; const w=llToWorld(32.0147,34.8658), hd=121.4*R; if(Math.hypot(w.x-state.x,w.z-state.z)>45000) return null;
+      return {id:'12',thrX:w.x,thrZ:w.z,hdg:hd,dx:Math.sin(hd),dz:-Math.cos(hd),len:3100,w:45,aim:300,gs:3,vapp:72}; }
+    return {id:'36',thrX:0,thrZ:1200,hdg:0,dx:0,dz:-1,len:2400,w:60,aim:300,gs:3,vapp:72};
+  }
+  function rwyGeom(rw){ const ax=rw.thrX+rw.dx*rw.aim, az=rw.thrZ+rw.dz*rw.aim, rx=state.x-ax, rz=state.z-az;
+    const along=rx*rw.dx+rz*rw.dz, lat=rx*(-rw.dz)+rz*rw.dx, elev=(rw.elev!==undefined)?rw.elev:groundHeightAt(ax,az);
+    let hd=state.heading-rw.hdg; hd=Math.atan2(Math.sin(hd),Math.cos(hd));
+    const dist=-along, gsa=Math.atan2(state.y-elev-1.5,Math.max(30,dist))/(Math.PI/180);
+    return {ax,az,along,lat,elev,hd,dist,gsa}; }
+  function updateILS(dt){
+    LAND.t+=dt; const box=document.getElementById('ilsBox'); const rw=runwayNow();
+    if(!rw||state.crashed){ box.style.display='none'; LAND.grp.visible=false; LAND.info=null; return; }
+    const G=rwyGeom(rw); LAND.info={rw,G};
+    // lights: PAPI on the left of the aim point, approach lights on the centreline before the threshold, sized to stay visible from afar
+    const near=G.dist>-rw.len&&G.dist<14000; LAND.grp.visible=near;
+    if(near){ const lx=-(-rw.dz), lz=-(rw.dx), camD=Math.max(1,Math.hypot(G.dist,G.lat)), sc=Math.min(14,Math.max(1,camD/700));
+      const thr=[2.5,2.83,3.17,3.5].map(v=>v+(rw.gs-3));
+      LAND.papi.forEach((m,i)=>{ const off=rw.w/2+18+i*10; const x=G.ax+lx*off, z=G.az+lz*off; m.position.set(x,(rw.deckY!==undefined?rw.deckY:groundHeightAt(x,z))+1.2*sc,z); m.scale.setScalar(sc); m.material.color.setHex(G.gsa>thr[3-i]?0xffffff:0xff2a1a); });
+      const ph=(LAND.t*2.2)%1;
+      LAND.appr.forEach((m,i)=>{ const d=60+i*60, x=rw.thrX-rw.dx*d, z=rw.thrZ-rw.dz*d; m.position.set(x,(rw.deckY!==undefined?rw.deckY-3:groundHeightAt(x,z))+1*sc,z); m.scale.setScalar(sc);
+        const k=1-i/12, on=Math.abs(k-ph)<0.07; m.material.color.setHex(on?0xffffff:0x8a8064); m.visible=!rw.noAppr; }); }
+    const show=!state.onGround&&G.dist>-100&&G.dist<20000&&Math.abs(G.hd)<Math.PI/3&&(state.y-G.elev)<2200;
+    box.style.display=show?'block':'none'; if(!show) return;
+    const locDeg=Math.atan2(G.lat,Math.max(50,G.dist))/(Math.PI/180), gsDev=G.gsa-rw.gs;
+    document.getElementById('ilsLoc').style.transform='translateX('+(Math.max(-1,Math.min(1,-locDeg/2.5))*78).toFixed(1)+'px)';
+    document.getElementById('ilsGs').style.transform='translateY('+(Math.max(-1,Math.min(1,gsDev/0.7))*78).toFixed(1)+'px)';
+    const dk=(state.speed-rw.vapp)*1.944, spd=Math.abs(dk)<10?'מהירות ✓':dk>0?'מהר מדי':'איטי מדי';
+    const gsT=Math.abs(gsDev)<0.35?'נתיב ✓':gsDev>0?'גבוה':'נמוך', locT=Math.abs(locDeg)<0.6?'קו ✓':locDeg>0?'סטית ימינה':'סטית שמאלה';
+    document.getElementById('ilsTxt').textContent='ILS '+rw.id+' · '+(Math.max(0,G.dist)/1852).toFixed(1)+'NM · '+gsT+' · '+locT+' · '+spd+(state.gearPos<0.95?' · גלגלים!':'');
+  }
+  function landingScore(sink){
+    const rw=runwayNow(); if(!rw) return; const G=rwyGeom(rw);
+    if(Math.abs(G.lat)>rw.w/2+4||G.along<-rw.aim-40||G.along>rw.len-rw.aim) return;          // not on the runway
+    const fpm=sink*196.85, kt=state.speed*1.944, cl=v=>Math.max(0,Math.min(1,v));
+    const sS=40*cl((4-sink)/3.2), sT=30*cl(1-(Math.abs(G.along)-120)/480), sC=20*cl(1-(Math.abs(G.lat)-2)/(rw.w/2-2)), sV=10*cl(1-(Math.abs(kt-rw.vapp*1.944)-10)/30);
+    const sc=Math.round(sS+sT+sC+sV), nb=sc>LAND.best; if(nb){ LAND.best=sc; try{ localStorage.setItem('f16landBest',String(sc)); }catch(_){ } }
+    LAND.lastScore=sc;
+    showMsg('ציון נחיתה '+sc+'/100'+(nb?' 🏆 שיא חדש':' · שיא '+LAND.best)+' — שקיעה '+Math.round(fpm)+' fpm · '+Math.round(Math.abs(G.along))+' מ׳ '+(G.along<0?'לפני':'אחרי')+' נקודת הכיוון · '+Math.abs(G.lat).toFixed(0)+' מ׳ מהקו',6500);
+  }
   function touchdown(gh,vy){
     if(gh<1.0){ state.y=gh+BELLY_H; crashNow('התרסקת בים'); return; }
     const gearOK=state.gearPos>0.95, sink=-vy, pd=state.pitch*180/Math.PI;
@@ -1911,6 +1968,7 @@
     state.y=gh+GEAR_H; state.g=1;
     setAttitude(state.heading,Math.max(0,state.pitch),0);
     showMsg(sink<2.5?'נחיתה רכה ✓':sink<5?'נחיתה טובה':'נחיתה קשה!',2400);
+    landingScore(sink);
   }
 
   // rolling on the wheels: nose-wheel steering, brakes, rotation and lift-off
@@ -4448,7 +4506,7 @@
     syncVisuals();
     if(!paused){ updateWeapons(dt); BOT.tick(dt); }
     NET.tick(dt); RADAR.tick(dt);
-    hudAcc += dt; if(hudAcc >= 0.033){ hudAcc = 0; updateHud(); updateNavHud(); }
+    hudAcc += dt; if(hudAcc >= 0.033){ updateILS(hudAcc); hudAcc = 0; updateHud(); updateNavHud(); }
     adaptRes(dt);
     updateWeather(dt);
     updateAI(dt);
