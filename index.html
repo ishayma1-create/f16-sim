@@ -3314,10 +3314,20 @@
     needle(g,cx,cy,r-6,a,5,col||'#fff',8); g.fillStyle='#777'; g.beginPath(); g.arc(cx,cy,4,0,C2); g.fill(); }
   function threats(){ const out=[]; try{ (WPN.targets||[]).forEach(t=>{ if(t.dead||!t.pos) return; const dx=t.pos.x-state.x, dz=t.pos.z-state.z, d=Math.hypot(dx,dz);
       let rel=Math.atan2(dx,-dz)-state.heading; rel=Math.atan2(Math.sin(rel),Math.cos(rel)); out.push({t,d,rel,alt:t.pos.y,bot:!!t.bot}); }); }catch(_){ } return out; }
+  const MFDS={L:{page:'FCR',rng:20,press:null},R:{page:'HSD',rng:20,press:null}}, RNGS=[5,10,20,40,80], PAGES=['FCR','HSD','SMS','ENG'];
+  function osbRect(M,side,i){ const {x,y,s}=M, sc=s-2*MFD_IN, t=MFD_IN+sc*(i+0.5)/5;
+    if(side==='T') return [x+t-21,y+16,42,28]; if(side==='B') return [x+t-21,y+s-44,42,28]; if(side==='L') return [x+16,y+t-15,28,30]; return [x+s-44,y+t-15,28,30]; }
+  function mfdPress(key,side,i){ const S=MFDS[key]; S.press={side,i,t:performance.now()};
+    if(side==='B'){ if(i===0){ const a=MFDS.L.page; MFDS.L.page=MFDS.R.page; MFDS.R.page=a; const r=MFDS.L.rng; MFDS.L.rng=MFDS.R.rng; MFDS.R.rng=r; } else S.page=PAGES[i-1]; }
+    else if(side==='L'&&(S.page==='FCR'||S.page==='HSD')){ const k=RNGS.indexOf(S.rng); if(i===0) S.rng=RNGS[Math.min(RNGS.length-1,k+1)]; else if(i===2) S.rng=RNGS[Math.max(0,k-1)]; }
+    COCK.panelT=1; }
+  function mfdOSB(g,M,S,top){ const bot=['SWAP'].concat(PAGES), left=(S.page==='FCR'||S.page==='HSD')?['▲',String(S.rng),'▼','','']:['','','','',''];
+    if(S.press&&performance.now()-S.press.t<180){ const r=osbRect(M,S.press.side,S.press.i); g.fillStyle='rgba(200,255,210,0.55)'; g.fillRect(r[0],r[1],r[2],r[3]); }
+    osbLabels(g,M,top,bot,left,['','','','',''],S.page); }
   function osbLabels(g,M,top,bot,left,right,sel){ const {x,y,s}=M, sc=s-2*MFD_IN, x0=x+MFD_IN, y0=y+MFD_IN; g.font='bold 17px Arial'; g.textBaseline='middle'; g.textAlign='center';
     const put=(t,px,py)=>{ if(!t) return; g.fillStyle=MFDC; g.fillText(t,px,py); if(t===sel){ const w=g.measureText(t).width+10; g.strokeStyle=MFDC; g.lineWidth=2; g.strokeRect(px-w/2,py-12,w,24); } };
     for(let i=0;i<5;i++){ const t=sc*(i+0.5)/5; put(top[i],x0+t,y0+16); put(bot[i],x0+t,y0+sc-16); g.textAlign='left'; put(left[i],x0+8+g.measureText(left[i]||'').width/2,y0+t); g.textAlign='center'; put(right[i],x0+sc-8-g.measureText(right[i]||'').width/2,y0+t); } }
-  function drawFCR(g,M,T){ const {x,y,s}=M, sc=s-2*MFD_IN, x0=x+MFD_IN, y0=y+MFD_IN, RN=20;
+  function drawFCR(g,M,T,S){ const {x,y,s}=M, sc=s-2*MFD_IN, x0=x+MFD_IN, y0=y+MFD_IN, RN=S.rng;
     g.save(); g.beginPath(); g.rect(x0,y0,sc,sc); g.clip();
     const L=x0+34, Rr=x0+sc-34, Tp=y0+40, Bt=y0+sc-40; g.strokeStyle='rgba(61,255,110,0.55)'; g.lineWidth=2; g.strokeRect(L,Tp,Rr-L,Bt-Tp);
     g.setLineDash([6,8]); for(let i=1;i<4;i++){ const yy=Tp+(Bt-Tp)*i/4; g.beginPath(); g.moveTo(L,yy); g.lineTo(L+14,yy); g.moveTo(Rr-14,yy); g.lineTo(Rr,yy); g.stroke(); }
@@ -3326,17 +3336,32 @@
       const lk=WPN.lock===c.t; g.fillStyle=c.bot?'#ffe14a':MFDC; g.fillRect(px-7,py-7,14,14); if(lk){ g.strokeStyle='#ffe14a'; g.lineWidth=2; g.beginPath(); g.arc(px,py,14,0,C2); g.stroke(); }
       g.font='bold 15px Arial'; g.textAlign='left'; g.fillStyle=MFDC; g.fillText(String(Math.round(c.alt*3.28084/1000)),px+11,py+2); });
     g.strokeStyle=MFDC; g.lineWidth=2; const cx=(L+Rr)/2, cy=Tp+(Bt-Tp)*0.5; g.beginPath(); g.moveTo(cx-18,cy); g.lineTo(cx-6,cy); g.moveTo(cx+6,cy); g.lineTo(cx+18,cy); g.stroke();
-    g.restore(); osbLabels(g,M,['CRM','RWS','NORM','OVRD','CNTL'],['SWAP','FCR','TGP','WPN','SMS'],['▲','20','▼','',''],['','','','',''],'FCR'); }
-  function drawHSD(g,M,T){ const {x,y,s}=M, sc=s-2*MFD_IN, x0=x+MFD_IN, y0=y+MFD_IN, cx=x0+sc/2, cy=y0+sc*0.68, RNM=20, ppn=(sc*0.58)/RNM;
+    g.restore(); mfdOSB(g,M,S,['CRM','RWS','NORM','OVRD','CNTL']); }
+  function drawHSD(g,M,T,S){ const {x,y,s}=M, sc=s-2*MFD_IN, x0=x+MFD_IN, y0=y+MFD_IN, cx=x0+sc/2, cy=y0+sc*0.68, RNM=S.rng, ppn=(sc*0.58)/RNM;
     g.save(); g.beginPath(); g.rect(x0,y0,sc,sc); g.clip();
-    g.strokeStyle='rgba(120,200,255,0.55)'; g.lineWidth=2; [10,20].forEach(n=>{ g.beginPath(); g.arc(cx,cy,n*ppn,0,C2); g.stroke(); });
-    g.save(); g.translate(cx,cy); g.rotate(-state.heading); g.fillStyle='#cfe8ff'; g.font='bold 16px Arial'; g.textAlign='center'; g.textBaseline='middle'; g.fillText('N',0,-20*ppn-14); g.restore();
+    g.strokeStyle='rgba(120,200,255,0.55)'; g.lineWidth=2; [RNM/2,RNM].forEach(n=>{ g.beginPath(); g.arc(cx,cy,n*ppn,0,C2); g.stroke(); });
+    g.save(); g.translate(cx,cy); g.rotate(-state.heading); g.fillStyle='#cfe8ff'; g.font='bold 16px Arial'; g.textAlign='center'; g.textBaseline='middle'; g.fillText('N',0,-RNM*ppn-14); g.restore();
     if(NAV.dest&&REAL.active){ const ll=worldToLL(state.x,state.z), d=distKm(ll,NAV.dest)/1.852, b=bearingTo(ll,NAV.dest)-state.heading, rr=Math.min(d,RNM+4)*ppn, px=cx+Math.sin(b)*rr, py=cy-Math.cos(b)*rr;
       g.strokeStyle='#fff'; g.setLineDash([8,6]); g.beginPath(); g.moveTo(cx,cy); g.lineTo(px,py); g.stroke(); g.setLineDash([]); g.beginPath(); g.arc(px,py,9,0,C2); g.stroke(); }
     T.forEach(c=>{ const nm=c.d/1852; if(nm>RNM+4) return; const px=cx+Math.sin(c.rel)*nm*ppn, py=cy-Math.cos(c.rel)*nm*ppn; g.fillStyle=c.bot?'#ff3b30':'#ffe14a';
       g.beginPath(); g.moveTo(px,py-9); g.lineTo(px+8,py+7); g.lineTo(px-8,py+7); g.closePath(); g.fill(); });
     g.fillStyle='#7fd0ff'; g.beginPath(); g.moveTo(cx,cy-14); g.lineTo(cx+10,cy+10); g.lineTo(cx,cy+4); g.lineTo(cx-10,cy+10); g.closePath(); g.fill();
-    g.restore(); osbLabels(g,M,['DEP','DCPL','NORM','CNTL','FRZ'],['SWAP','HSD','SMS','WPN','DCLT'],['▲','20','▼','',''],['','','','',''],'HSD'); }
+    g.restore(); mfdOSB(g,M,S,['DEP','DCPL','NORM','CNTL','FRZ']); }
+  function drawSMS(g,M,S){ const {x,y,s}=M, sc=s-2*MFD_IN, x0=x+MFD_IN, y0=y+MFD_IN, cx=x0+sc/2, cy=y0+sc*0.585;
+    g.save(); g.beginPath(); g.rect(x0,y0,sc,sc); g.clip(); g.strokeStyle=MFDC; g.fillStyle=MFDC; g.lineWidth=2;
+    g.save(); g.translate(cx,cy); g.scale(0.78,0.78); g.translate(-cx,-cy);
+    g.beginPath(); g.moveTo(cx,cy-110); g.lineTo(cx+18,cy-40); g.lineTo(cx+130,cy+30); g.lineTo(cx+130,cy+48); g.lineTo(cx+22,cy+30); g.lineTo(cx+16,cy+78); g.lineTo(cx+48,cy+98); g.lineTo(cx-48,cy+98); g.lineTo(cx-16,cy+78); g.lineTo(cx-22,cy+30); g.lineTo(cx-130,cy+48); g.lineTo(cx-130,cy+30); g.lineTo(cx-18,cy-40); g.closePath(); g.stroke();
+    const n=WPN.aam; g.font='bold 18px Arial'; g.textAlign='center'; g.textBaseline='middle';
+    [[-1,0],[1,1]].forEach(([sx,k])=>{ const has=n>k; const px=cx+sx*138; g.strokeRect(px-10,cy+4,20,60); if(has){ g.fillRect(px-6,cy+8,12,52); } g.fillText(has?'9M':'--',px,cy+80); g.fillText(sx<0?'1':'9',px,cy-8); }); g.restore();
+    g.font='bold 20px Arial'; g.fillText('GUN '+WPN.gun+'  PGU-28',cx,y0+46); g.fillText((WPN.gun>0||n>0)?'MASTER ARM  ARM':'MASTER ARM  SAFE',cx,y0+sc-46);
+    g.fillText('AAM '+n+'  · SLAVE · SRM',cx,y0+70); g.restore(); mfdOSB(g,M,S,['AAM','INV','','','']); }
+  function drawENG(g,M,S){ const {x,y,s}=M, sc=s-2*MFD_IN, x0=x+MFD_IN, y0=y+MFD_IN, thr=Math.max(0,Math.min(1,state.throttle||0)), dry=Math.min(thr,0.85)/0.85, ab=thr>0.86, dead=!!state.crashed;
+    const rows=[['RPM',dead?0:66+34*dry,'%',100],['FTIT',dead?0:560+300*dry+(ab?60:0),'C',1000],['NOZ',ab?25+75*(thr-0.86)/0.14:8*(1-dry),'%',100],['FF',dead?0:(1200+9000*dry*dry+(ab?(thr-0.85)/0.15*40000:0)),'PPH',60000],['THRUST',dead?0:thrFrac(thr)*100,'%',100],['OIL',dead?0:25+25*dry,'PSI',60]];
+    g.save(); g.font='bold 19px "Courier New",monospace'; g.textBaseline='middle';
+    rows.forEach((r,i)=>{ const yy=y0+44+i*38; g.fillStyle=MFDC; g.textAlign='left'; g.fillText(r[0],x0+14,yy); g.strokeStyle=MFDC; g.lineWidth=2; g.strokeRect(x0+96,yy-10,150,20);
+      const f=Math.max(0,Math.min(1,r[1]/r[3])); g.fillStyle=(r[0]==='FTIT'&&r[1]>900)?'#ffb020':MFDC; g.fillRect(x0+98,yy-8,146*f,16); g.fillStyle=MFDC; g.textAlign='right'; g.fillText(Math.round(r[1])+' '+r[2],x0+sc-12,yy); });
+    g.textAlign='center'; g.fillStyle=ab?'#ffb020':MFDC; g.fillText(ab?'AFTERBURNER':'MIL / DRY',x0+sc/2,y0+sc-46); g.restore(); mfdOSB(g,M,S,['ENG','','','','']); }
+  function drawMFD(g,M,T,S){ if(S.page==='FCR') drawFCR(g,M,T,S); else if(S.page==='HSD') drawHSD(g,M,T,S); else if(S.page==='SMS') drawSMS(g,M,S); else drawENG(g,M,S); }
   function drawRWR(g,cx,cy,r,T){ g.fillStyle='#020302'; g.beginPath(); g.arc(cx,cy,r,0,C2); g.fill(); g.strokeStyle='rgba(61,255,110,0.45)'; g.lineWidth=2;
     [r*0.33,r*0.66,r*0.95].forEach(rr=>{ g.beginPath(); g.arc(cx,cy,rr,0,C2); g.stroke(); }); for(let a=0;a<360;a+=30){ const p0=pol(cx,cy,r*0.88,a*D2R), p1=pol(cx,cy,r*0.97,a*D2R); g.beginPath(); g.moveTo(p0[0],p0[1]); g.lineTo(p1[0],p1[1]); g.stroke(); }
     g.strokeStyle=MFDC; g.beginPath(); g.moveTo(cx-7,cy+5); g.lineTo(cx,cy-8); g.lineTo(cx+7,cy+5); g.stroke();
@@ -3388,7 +3413,7 @@
     // RWR + altimeter
     drawRWR(g,1190,190,92,T); g.save(); g.translate(1452,190); g.scale(84/128,84/128); drawAltimeter(g,0,0,128,ft); g.restore();
     // MFDs, ADI, HSI
-    drawFCR(g,MFD_L,T); drawHSD(g,MFD_R,T); drawBallADI(g,800,470,122); drawRoundHSI(g,800,762,108);
+    drawMFD(g,MFD_L,T,MFDS.L); drawMFD(g,MFD_R,T,MFDS.R); drawBallADI(g,800,470,122); drawRoundHSI(g,800,762,108);
     // landing gear: handle lamp + three greens
     g.fillStyle=gearTr?'#ff2d20':'#3a1210'; g.beginPath(); g.arc(103,851,11,0,C2); g.fill();
     [0,1,2].forEach(i=>{ g.fillStyle=gearDn?'#3dff6e':'#14301b'; g.beginPath(); g.arc(192+i*66,850,15,0,C2); g.fill(); g.strokeStyle='#111'; g.lineWidth=2; g.stroke(); });
@@ -3587,7 +3612,7 @@
   }
   function updateCockpit(dt){
     // free-look + focus pitch
-    const tp=COCK.focus? -0.30 : COCK.pitch, ty=COCK.focus? 0 : COCK.yaw;
+    const tp=COCK.focus? -0.60 : COCK.pitch, ty=COCK.focus? 0 : COCK.yaw;
     _le.set(tp,ty,0); lookQ.setFromEuler(_le);
     const f=cockFov();
     if(Math.abs(camera.fov-f)>0.01||COCK.cam.aspect!==camera.aspect){ camera.fov=f; camera.updateProjectionMatrix(); COCK.cam.fov=f; COCK.cam.aspect=camera.aspect; COCK.cam.updateProjectionMatrix(); }
@@ -3661,8 +3686,14 @@
   }
   (function(){   // free look by drag (one finger / mouse), double-tap = focus on the instruments
     const el=renderer.domElement; el.style.touchAction='none';
+    const ray=new THREE.Raycaster(), ndc=new THREE.Vector2();
+    function panelHit(e){ const r=el.getBoundingClientRect(); ndc.set(((e.clientX-r.left)/r.width)*2-1,-((e.clientY-r.top)/r.height)*2+1); COCK.cam.updateMatrixWorld(); ray.setFromCamera(ndc,COCK.cam);
+      const hit=ray.intersectObject(panelMesh,false)[0]; if(!hit||!hit.uv) return false; const px=hit.uv.x*PW, py=(1-hit.uv.y)*PH;
+      for(const [key,M] of [['L',MFD_L],['R',MFD_R]]) for(const side of ['T','B','L','R']) for(let i=0;i<5;i++){ const q=osbRect(M,side,i); if(px>=q[0]-9&&px<=q[0]+q[2]+9&&py>=q[1]-9&&py<=q[1]+q[3]+9){ mfdPress(key,side,i); return true; } }
+      return false; }
     el.addEventListener('pointerdown',e=>{
       if(CAM.mode!==1) return;
+      if(!(typeof MOUSE!=='undefined'&&MOUSE.locked)&&panelHit(e)){ COCK.drag=null; COCK.lastTap.t=0; return; }
       const now=performance.now(), L=COCK.lastTap;
       if(now-L.t<340 && Math.hypot(e.clientX-L.x,e.clientY-L.y)<30){ COCK.focus=!COCK.focus; COCK.yaw=0; COCK.pitch=COCK_PITCH0; showMsg(COCK.focus?'התמקדות במכשירים — הקשה כפולה לחזרה':'מבט קדימה',1200); L.t=0; COCK.drag=null; return; }
       L.t=now; L.x=e.clientX; L.y=e.clientY;
