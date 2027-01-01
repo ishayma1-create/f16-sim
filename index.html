@@ -1189,7 +1189,7 @@
       let wd=null; const arm=()=>{ clearTimeout(wd); wd=setTimeout(()=>{ if(e.state==='loading'){ img.onload=img.onerror=null; const im2=img; im2.src=''; img.onerror0(); } },8000); };
       img.onerror=()=>{ clearTimeout(wd); if(e.state!=='loading') return; if(hk<hosts.length){ REAL.stat.eTry++; arm(); img.src=hosts[hk++]+'terrarium/'+e.z+'/'+e.ux+'/'+e.ey+'.png'; return; } REAL.stat.eFail++;
         /* no elevation server reachable: keep the real map, on flat ground, rather than dropping to the simulated world */
-        e.data=new Float32Array(65536); e.flat=true; /* flat */ if(!REAL.flatSaid&&e.gen===REAL.gen){ REAL.flatSaid=true; showMsg('אין גישה לנתוני גובה — המפה האמיתית מוצגת על קרקע שטוחה',4500); } fin(true); };
+        e.data=new Float32Array(65536); e.flat=true; e.tries=(e.tries||0)+1; e.retryAt=performance.now()+Math.min(60000,15000*e.tries); /* flat for now, retried by healMap() */ if(!REAL.flatSaid&&e.gen===REAL.gen){ REAL.flatSaid=true; showMsg('אין גישה לנתוני גובה — המפה האמיתית מוצגת על קרקע שטוחה',4500); } fin(true); };
       img.onerror0=img.onerror; const ld=img.onload; img.onload=function(){ clearTimeout(wd); REAL.stat.eOk++; ld.apply(this,arguments); }; img.onerror();
     }
   }
@@ -1322,7 +1322,8 @@
     let k=0;
     const giveUp=()=>{
       REAL.stat.iFail++; if(n.z===REAL.rootZ&&!REAL.imgSaid&&n.gen===REAL.gen){ REAL.imgSaid=true; showMsg('אין גישה לתמונות הלוויין — בדוק חיבור או חוסם פרסומות',5000); }
-      if(n.z>REAL.rootZ){ n.failed=true; freeMesh(n); } else n.ready=true;
+      n.imgFail=(n.imgFail||0)+1; n.retryAt=performance.now()+Math.min(60000,15000*n.imgFail);   // healMap() tries again
+      if(n.z>REAL.rootZ){ n.failed=true; freeMesh(n); } else { n.ready=true; n.noImg=true; }
       done();
     };
     const next=()=>{
@@ -1335,7 +1336,7 @@
         textureWithLabels(n,img,tex=>{
           if(!tex||n.dead||!n.mesh){ if(tex) tex.dispose(); return done(); }
           const m=n.mesh.material; m.map=tex; m.vertexColors=false; m.color.set(0xffffff); m.needsUpdate=true;
-          n.ready=true; done();
+          n.ready=true; n.noImg=false; n.imgFail=0; done();
         });
       };
       img.onerror=next;
@@ -1353,7 +1354,7 @@
     ensureElev(n,e=>{
       if(n.dead){ rel(); return; }
       if(!e){
-        n.failed=true; n.state='fail'; rel();
+        n.failed=true; n.state='fail'; n.imgFail=(n.imgFail||0)+1; n.retryAt=performance.now()+Math.min(60000,15000*n.imgFail); rel();
         if(n.z===REAL.rootZ && !REAL.ready && isCenterRoot(n)) failReal('אין גישה לנתוני מפה — עולם מדומה');
         return;
       }
@@ -1362,6 +1363,22 @@
     });
   }
 
+  /* self-healing map: a tile that failed once (network hiccup, slow Wi-Fi) is fetched again later instead of staying blue/flat forever */
+  function elevKeyOf(n){ const z=Math.min(n.z,14), sh=n.z-z, N=Math.pow(2,z), ex=n.x>>sh; return z+'/'+(((ex%N)+N)%N)+'/'+(n.y>>sh); }
+  function healMap(){
+    if(!REAL.active) return; const now=performance.now(), gen=REAL.gen;
+    REAL.elev.forEach(e=>{ if(!e.flat||e.probing||now<e.retryAt||e.gen!==gen) return; e.probing=true;
+      const im=new Image(); im.crossOrigin='anonymous'; const to=setTimeout(()=>{ im.onload=im.onerror=null; im.src=''; fail(); },8000);
+      const fail=()=>{ clearTimeout(to); e.probing=false; e.tries++; e.retryAt=performance.now()+Math.min(60000,15000*e.tries); };
+      im.onerror=fail;
+      im.onload=()=>{ clearTimeout(to); e.probing=false; if(gen!==REAL.gen) return; REAL.elev.delete(e.key); REAL.flatSaid=false;
+        REAL.all.forEach(n=>{ if(!n.dead&&elevKeyOf(n)===e.key&&(n.meshBuilt||n.failed)){ freeMesh(n); n.ready=false; n.failed=false; n.state='idle'; if(n.parent) n.parent.block=false; } }); };
+      im.src='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+e.z+'/'+e.ux+'/'+e.ey+'.png'; });
+    REAL.all.forEach(n=>{ if(n.dead||!n.retryAt||now<n.retryAt) return;
+      if(n.failed&&n.state!=='elev'&&n.state!=='img'){ n.retryAt=0; n.failed=false; n.state='idle'; n.ready=false; if(n.parent) n.parent.block=false; }
+      else if(n.noImg&&n.mesh&&n.state==='done'){ n.retryAt=0; n.noImg=false; loadImagery(n,()=>{}); } });
+  }
+  setInterval(healMap,3000);
   function selectNodes(roots){
     const frame=++REAL.frame, px=state.x, py=state.y, pz=state.z, used=[], wanted=[];
     function visit(n){
