@@ -1371,8 +1371,16 @@
       const im=new Image(); im.crossOrigin='anonymous'; const to=setTimeout(()=>{ im.onload=im.onerror=null; im.src=''; fail(); },8000);
       const fail=()=>{ clearTimeout(to); e.probing=false; e.tries++; e.retryAt=performance.now()+Math.min(60000,15000*e.tries); };
       im.onerror=fail;
-      im.onload=()=>{ clearTimeout(to); e.probing=false; if(gen!==REAL.gen) return; REAL.elev.delete(e.key); REAL.flatSaid=false;
-        REAL.all.forEach(n=>{ if(!n.dead&&elevKeyOf(n)===e.key&&(n.meshBuilt||n.failed)){ freeMesh(n); n.ready=false; n.failed=false; n.state='idle'; if(n.parent) n.parent.block=false; } }); };
+      im.onload=()=>{ clearTimeout(to); e.probing=false; if(gen!==REAL.gen) return;
+        let el; try{ const c=document.createElement('canvas'); c.width=c.height=256; const g=c.getContext('2d'); g.drawImage(im,0,0); const d=g.getImageData(0,0,256,256).data; el=new Float32Array(65536);
+          for(let i=0;i<65536;i++) el[i]=d[i*4]*256+d[i*4+1]+d[i*4+2]/256-32768; }catch(_){ return fail(); }
+        e.data=el; e.flat=false; REAL.flatSaid=false;
+        // swap the terrain in place: the old (flat) tile stays on screen until its replacement exists, so the ground never vanishes
+        REAL.all.forEach(n=>{ if(n.dead||elevKeyOf(n)!==e.key) return;
+          if(n.meshBuilt&&n.mesh){ const old=n.mesh; n.mesh=null; buildMesh(n,e); const nm=n.mesh; nm.visible=old.visible;
+            if(old.material.map){ nm.material.map=old.material.map; nm.material.vertexColors=false; nm.material.color.set(0xffffff); nm.material.needsUpdate=true; old.material.map=null; }
+            REAL.group.remove(old); old.geometry.dispose(); old.material.dispose(); }
+          else if(n.failed){ n.failed=false; n.state='idle'; if(n.parent) n.parent.block=false; } }); };
       im.src='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+e.z+'/'+e.ux+'/'+e.ey+'.png'; });
     REAL.all.forEach(n=>{ if(n.dead||!n.retryAt||now<n.retryAt) return;
       if(n.failed&&n.state!=='elev'&&n.state!=='img'){ n.retryAt=0; n.failed=false; n.state='idle'; n.ready=false; if(n.parent) n.parent.block=false; }
@@ -1521,7 +1529,7 @@
 
   // ================= Place names + road numbers: Esri reference tiles drawn onto the ground texture =================
   // (transparent PNG tiles loaded exactly like the satellite imagery - no extra API, always on)
-  const OV={cache:new Map(), layers:['Reference/World_Boundaries_and_Places','Reference/World_Transportation'], maxZ:15};
+  const OV={cache:new Map(), layers:['Reference/World_Boundaries_and_Places','Reference/World_Transportation'], maxZ:15, minZ:12};
   function getOverlay(li,z,x,y,cb){
     const N=Math.pow(2,z), ux=((x%N)+N)%N, key=li+'/'+z+'/'+ux+'/'+y;
     let e=OV.cache.get(key);
@@ -1539,6 +1547,7 @@
   }
   // satellite tile + labels/roads -> one texture (detailed tiles reuse the zoom-15 label tile, enlarged)
   function textureWithLabels(n,satImg,cb){
+    if(n.z<OV.minZ){ const t=new THREE.Texture(satImg); t.anisotropy=4; t.needsUpdate=true; return cb(t); }   // coarse tiles: printed names would be kilometres tall
     const lz=Math.min(n.z,OV.maxZ), sh=n.z-lz, ax=n.x>>sh, ay=n.y>>sh, got=[]; let pending=OV.layers.length;
     const fin=()=>{
       if(--pending>0) return;
