@@ -1140,8 +1140,7 @@
   function tileYToLat(y,z){ const n=Math.PI-2*Math.PI*y/Math.pow(2,z); return 180/Math.PI*Math.atan(0.5*(Math.exp(n)-Math.exp(-n))); }
 
   function inDepression(lat,lon){
-    return (lat>30.7&&lat<31.9&&lon>35.2&&lon<35.7) ||
-           (lat>32.7&&lat<32.95&&lon>35.45&&lon<35.65) ||
+    return (lat>30.7&&lat<32.98&&lon>35.2&&lon<35.82) ||   // the whole Jordan rift: Dead Sea, Jordan valley, Kinneret, Yarmouk (a gap here made a cliff wall south of the Kinneret)
            (lat>35.6&&lat<36.6&&lon>-117.2&&lon<-116.5);
   }
   function effHeight(h,lat,lon){ return h<0 ? (inDepression(lat,lon)?h:0) : h; }
