@@ -1165,7 +1165,7 @@
     REAL.elev.set(key,e); REAL.elevQueue.push(e); pumpElev();
   }
   function pumpElev(){
-    while(REAL.elevInflight<6 && REAL.elevQueue.length){
+    while(REAL.elevInflight<8 && REAL.elevQueue.length){
       const e=REAL.elevQueue.shift();
       if(e.gen!==REAL.gen) continue;
       REAL.elevInflight++;
@@ -1315,7 +1315,8 @@
       return cnt/576>0.8;
     }catch(e){ return false; }
   }
-  function loadImagery(n,done){
+  function loadImagery(n,done0){
+    let fin=false; const done=()=>{ if(fin) return; fin=true; clearTimeout(n._iwd); done0(); };
     const z=n.z, N=Math.pow(2,z), ux=((n.x%N)+N)%N;
     const urls=['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/'+z+'/'+n.y+'/'+ux,'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/'+z+'/'+n.y+'/'+ux];
     if(z<=14) urls.push('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/'+z+'/'+n.y+'/'+ux+'.jpg');
@@ -1329,8 +1330,11 @@
     const next=()=>{
       if(n.dead) return done();
       if(k>=urls.length) return giveUp();
-      const img=new Image(); img.crossOrigin='anonymous';
+      const img=new Image(); img.crossOrigin='anonymous'; let gone=false;
+      clearTimeout(n._iwd); n._iwd=setTimeout(()=>{ if(gone||fin) return; gone=true; img.onload=img.onerror=null; img.src=''; next(); },9000);   // server never answered: try the next source
+      img.onerror=()=>{ if(gone) return; gone=true; clearTimeout(n._iwd); next(); };
       img.onload=()=>{
+        if(gone) return; gone=true; clearTimeout(n._iwd);
         if(n.dead||!n.mesh) return done();
         if(z>=13 && isNoData(img)){ k=urls.length; return next(); } REAL.stat.iOk++;
         textureWithLabels(n,img,tex=>{
@@ -1339,7 +1343,6 @@
           n.ready=true; n.noImg=false; n.imgFail=0; done();
         });
       };
-      img.onerror=next;
       img.src=urls[k++];
     };
     next();
@@ -1407,7 +1410,7 @@
     const seen=new Set(), list=[];
     wanted.forEach(n=>{ if(!seen.has(n)&&n.state==='idle'&&!n.failed&&!n.dead){ seen.add(n); list.push(n); } });
     list.sort((a,b)=>a.dist-b.dist);
-    for(const n of list){ if(REAL.inflight>=10) break; startNode(n); }
+    for(const n of list){ if(REAL.inflight>=16) break; startNode(n); }
     REAL.all.forEach(n=>{ if(n.mesh) n.mesh.visible=false; });
     used.forEach(n=>{ if(n.mesh) n.mesh.visible=true; });
     if(frame%40===0) pruneAll(frame);
@@ -1537,8 +1540,9 @@
     e={state:'loading',img:null,waiters:[cb],last:REAL.frame};
     OV.cache.set(key,e);
     const im=new Image(); im.crossOrigin='anonymous';
-    im.onload=()=>{ e.img=im; e.state='ready'; const w=e.waiters; e.waiters=[]; w.forEach(f=>f(im)); };
-    im.onerror=()=>{ e.state='fail'; const w=e.waiters; e.waiters=[]; w.forEach(f=>f(null)); };
+    const wd=setTimeout(()=>{ if(e.state==='loading'){ im.onload=im.onerror=null; im.src=''; e.state='fail'; const w=e.waiters; e.waiters=[]; w.forEach(f=>f(null)); OV.cache.delete(key); } },7000);   // a hung request must not block the tile
+    im.onload=()=>{ clearTimeout(wd); if(e.state!=='loading') return; e.img=im; e.state='ready'; const w=e.waiters; e.waiters=[]; w.forEach(f=>f(im)); };
+    im.onerror=()=>{ clearTimeout(wd); if(e.state!=='loading') return; e.state='fail'; const w=e.waiters; e.waiters=[]; w.forEach(f=>f(null)); OV.cache.delete(key); };
     im.src='https://server.arcgisonline.com/ArcGIS/rest/services/'+OV.layers[li]+'/MapServer/tile/'+z+'/'+y+'/'+ux;
     if(OV.cache.size>160){
       const arr=Array.from(OV.cache.entries()).filter(a=>a[1].state!=='loading').sort((a,b)=>a[1].last-b[1].last);
@@ -1550,7 +1554,7 @@
     if(n.z<OV.minZ){ const t=new THREE.Texture(satImg); t.anisotropy=4; t.needsUpdate=true; return cb(t); }   // coarse tiles: printed names would be kilometres tall
     const lz=Math.min(n.z,OV.maxZ), sh=n.z-lz, ax=n.x>>sh, ay=n.y>>sh, got=[]; let pending=OV.layers.length;
     const fin=()=>{
-      if(--pending>0) return;
+      if(--pending>0) return; pending=0; clearTimeout(lw);
       if(n.dead||!n.mesh) return cb(null);
       if(!got.some(Boolean)){ const t=new THREE.Texture(satImg); t.anisotropy=4; t.needsUpdate=true; return cb(t); }
       const c=document.createElement('canvas'); c.width=c.height=256;
@@ -1559,7 +1563,8 @@
       for(let i=got.length-1;i>=0;i--) if(got[i]) g.drawImage(got[i],sx,sy,span,span,0,0,256,256);
       const t=new THREE.CanvasTexture(c); t.anisotropy=4; cb(t);
     };
-    OV.layers.forEach((L,i)=>getOverlay(i,lz,ax,ay,im=>{ got[i]=im; fin(); }));
+    const lw=setTimeout(()=>{ if(pending>0){ pending=1; fin(); } },9000);
+    OV.layers.forEach((L,i)=>getOverlay(i,lz,ax,ay,im=>{ if(pending<=0) return; got[i]=im; fin(); }));
   }
 
   // ================= Fly anywhere: re-centering of the map, destinations, navigation, autopilot =================
