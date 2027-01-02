@@ -1164,7 +1164,7 @@
     REAL.elev.set(key,e); REAL.elevQueue.push(e); pumpElev();
   }
   function pumpElev(){
-    while(REAL.elevInflight<8 && REAL.elevQueue.length){
+    while(REAL.elevInflight<6 && REAL.elevQueue.length){
       const e=REAL.elevQueue.shift();
       if(e.gen!==REAL.gen) continue;
       REAL.elevInflight++;
@@ -1194,13 +1194,13 @@
   }
   // best available ground height (finest loaded elevation tile)
   function realGround(wx,wz){
-    const ll=worldToLL(wx,wz), tx14=lonToTileX(ll.lon,14), ty14=latToTileY(ll.lat,14);
+    const ll=worldToLL(wx,wz), tx14=lonToTileX(ll.lon,14), ty14=latToTileY(ll.lat,14); let flatHit=null;
     for(let z=14;z>=REAL.rootZ;z--){
       const sc=Math.pow(2,14-z), tx=tx14/sc, ty=ty14/sc, ex=Math.floor(tx), ey=Math.floor(ty), N=Math.pow(2,z);
       const e=REAL.elev.get(z+'/'+(((ex%N)+N)%N)+'/'+ey);
-      if(e&&e.state==='ready'){ e.last=REAL.frame; return effHeight(sampleData(e.data,(tx-ex)*255,(ty-ey)*255),ll.lat,ll.lon); }
+      if(e&&e.state==='ready'){ e.last=REAL.frame; if(!e.flat) return effHeight(sampleData(e.data,(tx-ex)*255,(ty-ey)*255),ll.lat,ll.lon); if(flatHit===null) flatHit=0; }
     }
-    return null;
+    return flatHit;   // only placeholder tiles: flat ground (the map still works with no elevation server at all)
   }
 
   // ---- quadtree nodes ----
@@ -1350,6 +1350,9 @@
     const ll=worldToLL(REAL.sx||0,REAL.sz||0);
     return n.x===Math.floor(lonToTileX(ll.lon,REAL.rootZ)) && n.y===Math.floor(latToTileY(ll.lat,REAL.rootZ));
   }
+  function coarserElev(n){   // best real (non-placeholder) elevation tile covering this node
+    for(let z=Math.min(n.z,14)-1;z>=Math.max(0,REAL.rootZ-3);z--){ const sh=n.z-z, N=Math.pow(2,z), ex=n.x>>sh, e=REAL.elev.get(z+'/'+(((ex%N)+N)%N)+'/'+(n.y>>sh)); if(e&&e.state==='ready'&&!e.flat) return e; }
+    return null; }
   function startNode(n){
     n.state='elev'; REAL.inflight++;
     const rel=()=>{ if(n.gen===REAL.gen) REAL.inflight=Math.max(0,REAL.inflight-1); };
@@ -1360,7 +1363,7 @@
         if(n.z===REAL.rootZ && !REAL.ready && isCenterRoot(n)) failReal('אין גישה לנתוני מפה — עולם מדומה');
         return;
       }
-      buildMesh(n,e); n.state='img';
+      buildMesh(n,e.flat?(coarserElev(n)||e):e); n.state='img';
       loadImagery(n,()=>{ n.state='done'; rel(); });
     });
   }
